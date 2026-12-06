@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"></head>
+<body>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+<script type="module">
+    const B = BABYLON;
+    window.__probeResult = null;
+
+    async function run() {
+        try {
+            const engine = new B.NullEngine();
+            const scene = new B.Scene(engine);
+
+            const result = await B.SceneLoader.ImportMeshAsync(
+                null, 'assets/tracks/Machu/Base/', 'base_pack.glb', scene
+            );
+
+            // Group meshes by base name (same as trackLoader.js)
+            const meshGroups = {};
+            for (const mesh of result.meshes) {
+                const baseName = mesh.name.replace(/\.\d+$/, '');
+                if (!meshGroups[baseName]) meshGroups[baseName] = [];
+                meshGroups[baseName].push(mesh);
+            }
+
+            // Compute combined world bbox per piece
+            function computeBBox(k) {
+                const meshes = meshGroups[k];
+                if (!meshes) return null;
+                let min = new B.Vector3(Infinity, Infinity, Infinity);
+                let max = new B.Vector3(-Infinity, -Infinity, -Infinity);
+                for (const m of meshes) {
+                    const bi = m.getBoundingInfo();
+                    min = B.Vector3.Minimize(min, bi.boundingBox.minimumWorld);
+                    max = B.Vector3.Maximize(max, bi.boundingBox.maximumWorld);
+                }
+                return { count: meshes.length, min: [min.x.toFixed(2), min.y.toFixed(2), min.z.toFixed(2)], max: [max.x.toFixed(2), max.y.toFixed(2), max.z.toFixed(2)] };
+            }
+
+            const keys = ['straight_a', 'turn_left_a', 'turn_right_a', 'curve_a', 'jump_over_a', 'slide_under_a'];
+            window.__probeResult = {};
+            for (const k of keys) {
+                window.__probeResult[k] = computeBBox(k);
+            }
+        } catch (e) {
+            window.__probeError = e.message;
+        }
+    }
+
+    run();
+</script>
+</body>
+</html>

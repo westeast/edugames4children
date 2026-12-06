@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"></head>
+<body>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+<script type="module">
+    const B = BABYLON;
+    window.__probeResult = null;
+
+    async function run() {
+        try {
+            const engine = new B.NullEngine();
+            const scene = new B.Scene(engine);
+
+            const result = await B.SceneLoader.ImportMeshAsync(
+                null, 'assets/tracks/Machu/Base/', 'base_pack.glb', scene
+            );
+
+            // Group meshes by base name
+            const meshGroups = {};
+            for (const mesh of result.meshes) {
+                const baseName = mesh.name.replace(/\.\d+$/, '');
+                if (!meshGroups[baseName]) meshGroups[baseName] = [];
+                meshGroups[baseName].push(mesh);
+            }
+
+            function bboxOf(mesh, resetTransform) {
+                let min = new B.Vector3(Infinity, Infinity, Infinity);
+                let max = new B.Vector3(-Infinity, -Infinity, -Infinity);
+                for (const m of mesh) {
+                    if (resetTransform) {
+                        // Bake node transform into local shape: reset to origin
+                        const savedPos = m.position.clone();
+                        const savedRot = m.rotation.clone();
+                        const savedScale = m.scaling.clone();
+                        m.position.set(0, 0, 0);
+                        m.rotation.set(0, 0, 0);
+                        m.scaling.set(1, 1, 1);
+                        m.computeWorldMatrix(true);
+                        const bi = m.getBoundingInfo();
+                        min = B.Vector3.Minimize(min, bi.boundingBox.minimumWorld);
+                        max = B.Vector3.Maximize(max, bi.boundingBox.maximumWorld);
+                        // Restore
+                        m.position.copyFrom(savedPos);
+                        m.rotation.copyFrom(savedRot);
+                        m.scaling.copyFrom(savedScale);
+                    } else {
+                        const bi = m.getBoundingInfo();
+                        min = B.Vector3.Minimize(min, bi.boundingBox.minimumWorld);
+                        max = B.Vector3.Maximize(max, bi.boundingBox.maximumWorld);
+                    }
+                }
+                return { min: [min.x.toFixed(2), min.y.toFixed(2), min.z.toFixed(2)], max: [max.x.toFixed(2), max.y.toFixed(2), max.z.toFixed(2)] };
+            }
+
+            const keys = ['straight_a', 'turn_left_a', 'turn_right_a', 'curve_a', 'jump_over_a', 'slide_under_a'];
+            window.__probeResult = {};
+
+            for (const k of keys) {
+                const meshes = meshGroups[k];
+                if (!meshes) { window.__probeResult[k] = null; continue; }
+
+                // Source mesh node transform
+                const srcMesh = meshes[0];
+                const entry = {
+                    sourcePos: [srcMesh.position.x.toFixed(2), srcMesh.position.y.toFixed(2), srcMesh.position.z.toFixed(2)],
+                    sourceRotY: srcMesh.rotation.y.toFixed(3),
+                    worldBBox: bboxOf(meshes, false),
+                    localShapeBBox: bboxOf(meshes, true),
+                };
+
+                // createInstance behavior
+                const inst = srcMesh.createInstance(k + '_inst');
+                entry.instancePos = [inst.position.x.toFixed(2), inst.position.y.toFixed(2), inst.position.z.toFixed(2)];
+                entry.instanceRotY = inst.rotation.y.toFixed(3);
+                window.__probeResult[k] = entry;
+            }
+        } catch (e) {
+            window.__probeError = e.message;
+        }
+    }
+
+    run();
+</script>
+</body>
+</html>

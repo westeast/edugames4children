@@ -1,0 +1,15 @@
+wallet | UK=/ˈwællɪt/ | US=/ˈwɑːlɪt/ | x1
+earn | UK=/ɜːn/ | US=/ɝːn/ | x1
+schoolbag | UK=/skʊːl bɑːɡ/ | US=/skʊːl bɑːɡ/ | x1
+school gate | UK=/skʊːl ɡeɪt/ | US=/skʊːl ɡeɪt/ | x1
+school bus | UK=/skʊːl bʊs/ | US=/skʊːl bʊs/ | x1
+school report | UK=/skʊːl rɪˈpɔːt/ | US=/skʊːl rɪˈpɔːt/ | x1
+school motto | UK=/skʊːl mɒˈtuː/ | US=/skʊːl mɒˈtuː/ | x1
+go to school | UK=/ɡəʊ tʊ skʊːl/ | US=/ɡəʊ tʊ skʊːl/ | x1
+by train | UK=/baɪ træɪn/ | US=/baɪ træɪn/ | x1
+failure | UK=/fæɪˈlʊr/ | US=/fæɪˈlʊr/ | x1
+confirm | UK=/kənˈfɜːm/ | US=/kənˈfɝːm/ | x1
+determine | UK=/dɪˈtɜː.mɪn/ | US=/dɪˈtɝː.mɪn/ | x1
+eliminate | UK=/ɪˈlɪm.ə.neɪt/ | US=/ɪˈlɪm.ə.n̥eɪt/ | x1
+install | UK=/ɪnˈstæll/ | US=/ɪnˈstæll/ | x1
+current | UK=/ˈkɜː.rənt/ | US=/ˈkɝː.rənt/ | x1

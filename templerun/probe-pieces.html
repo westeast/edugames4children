@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Probe pieces</title></head>
+<body><script type="importmap">
+{ "imports": { "@babylonjs/core": "/cdn/5.44/@babylonjs/core" } }
+</script>
+<script type="module">
+const { SceneLoader, Mesh, TransformNode, Vector3, StandardMaterial, Color3, Engine } = await import('@babylonjs/core');
+
+let resolve;
+window._probe = new Promise(r => { resolve = r; });
+
+async function probe() {
+  const engine = new Engine(document.body);
+  const scene = new Scene(engine);
+  const result = await SceneLoader.ImportMeshAsync('', 'assets/tracks/Machu/Base/', 'base_pack.glb', scene);
+
+  // Find mesh groups for straight_a and turn_left_a
+  const groups = {};
+  for (const m of result.meshes) {
+    const base = m.name.replace(/\.\d+$/, '');
+    if (!groups[base]) groups[base] = [];
+    groups[base].push(m);
+  }
+
+  const info = {};
+  for (const name of ['straight_a', 'turn_left_a']) {
+    const meshes = groups[name];
+    if (!meshes) continue;
+    // Find TransformNode parent (name contains the piece but no mesh suffix)
+    let root = null;
+    for (const m of result.meshes) {
+      if (m.name === name || m.name === name + '_root') {
+        root = m; break;
+      }
+    }
+    // Actually find by checking which node has children that are the mesh group
+    let parent = null;
+    for (const m of result.meshes) {
+      if (m.parent && meshes.some(ch => ch.name === m.name || ch.name.startsWith(m.name))) {
+        parent = m; break;
+      }
+    }
+
+    // Collect all transforms under the piece group
+    const children = [];
+    for (const m of result.meshes) {
+      if (m.parent && m.parent.name.includes(name)) {
+        children.push({ name: m.name, pos: [m.position.x.toFixed(3), m.position.y.toFixed(3), m.position.z.toFixed(3)], rot: [m.rotation.x.toFixed(4), m.rotation.y.toFixed(4), m.rotation.z.toFixed(4)] });
+      }
+    }
+
+    info[name] = { meshes: meshes.map(m => ({ name: m.name, pos: [m.position.x.toFixed(3), m.position.y.toFixed(3), m.position.z.toFixed(3)], rot: [m.rotation.x.toFixed(4), m.rotation.y.toFixed(4), m.rotation.z.toFixed(4)] }), children });
+  }
+
+  resolve(info);
+}
+
+setTimeout(probe, 100);
+</script>
+<style>body{margin:0;overflow:hidden;background:#222;color:#fff;font-family:sans-serif;padding:1em}</style>
+</body>
+</html>

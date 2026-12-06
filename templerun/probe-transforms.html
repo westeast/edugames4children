@@ -1,0 +1,67 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Piece transforms</title></head>
+<body><script type="importmap">
+{ "imports": { "@babylonjs/core": "/cdn/5.44/@babylonjs/core" } }
+</script>
+<script type="module">
+const { SceneLoader, Mesh, Engine } = await import('@babylonjs/core');
+
+let engine, scene;
+
+async function probe() {
+  try {
+    engine = new Engine(document.body);
+    scene = new Scene(engine);
+    const result = await SceneLoader.ImportMeshAsync('', 'assets/tracks/Machu/Base/', 'base_pack.glb', scene);
+
+    // Group meshes by base name (strip .001 suffix)
+    var groups = {};
+    for (var i = 0; i < result.meshes.length; i++) {
+      var m = result.meshes[i];
+      var base = m.name.replace(/\.\\d+$/, '');
+      if (!groups[base]) groups[base] = [];
+      groups[base].push(m);
+    }
+
+    // For each piece type, find TransformNode root and child meshes
+    var keys = ['straight_a','turn_left_a','turn_right_a'];
+    window._meshData = {};
+
+    for (var j = 0; j < keys.length; j++) {
+      var name = keys[j];
+      var meshes = groups[name];
+      if (!meshes) continue;
+
+      // Find the TransformNode root: a node with same name, no geometry
+      var rootNode = null;
+      for (var i2 = 0; i2 < result.meshes.length; i2++) {
+        var nm = result.meshes[i2];
+        if (nm.name === name && !nm.getGeometry) {
+          // Check if any mesh has this node as parent
+          for (var k = 0; k < meshes.length; k++) {
+            if (meshes[k].parent === nm) { rootNode = nm; break; }
+          }
+        }
+      }
+
+      var meshInfos = [];
+      for (var i3 = 0; i3 < meshes.length; i3++) {
+        meshInfos.push({ name: meshes[i3].name, pos: [meshes[i3].position.x.toFixed(3), meshes[i3].position.y.toFixed(3), meshes[i3].position.z.toFixed(3)], rot: [meshes[i3].rotation.x.toFixed(4), meshes[i3].rotation.y.toFixed(4), meshes[i3].rotation.z.toFixed(4)] });
+      }
+
+      window._meshData[name] = {
+        root: rootNode ? { pos: [rootNode.position.x.toFixed(3), rootNode.position.y.toFixed(3), rootNode.position.z.toFixed(3)], rot: [rootNode.rotation.x.toFixed(4), rootNode.rotation.y.toFixed(4), rootNode.rotation.z.toFixed(4)] } : null,
+        meshes: meshInfos
+      };
+    }
+
+  } catch (e) {
+    console.error('probe error:', e);
+    window._meshData = { error: e.message };
+  }
+}
+
+setTimeout(probe, 100);
+</script>
+<style>body{margin:0;overflow:hidden;background:#222;color:#fff;font-family:sans-serif;padding:1em}</style>
+</body>
+</html>

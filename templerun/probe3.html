@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Probe mesh transforms</title></head>
+<body><script type="importmap">
+{ "imports": { "@babylonjs/core": "/cdn/5.44/@babylonjs/core", "@babylonjs/materials": "/cdn/5.44/@babylonjs/materials" } }
+</script>
+<script type="module">
+const { SceneLoader, Mesh, StandardMaterial, Color3, Engine } = await import('@babylonjs/core');
+
+let resolve;
+window._probe = new Promise(r => { resolve = r; });
+
+async function probe() {
+  const e = new Engine(document.body); // NullEngine causes no render target error
+  const scene = new Scene(e);
+  const result = await SceneLoader.ImportMeshAsync('', 'assets/tracks/Machu/Base/base_pack.glb', scene);
+
+  // Collect transforms for key pieces (meshes whose name ends with the piece type)
+  const keys = ['straight_a','turn_left_a','turn_right_a','curve_a','jump_over_a','slide_under_a'];
+  const info = {};
+  for (const mesh of result.meshes) {
+    // Find parent node by stripping trailing .NNN suffix
+    const baseName = mesh.name.replace(/\.\d+$/, '');
+    if (!keys.includes(baseName)) continue;
+
+    // Compute local-space bounding box from vertex positions
+    const bi = mesh.getBoundingInfo(true);
+    info[baseName] = {
+      position: mesh.position.clone().map(v => +v.toFixed(3)),
+      rotation: mesh.rotation.clone().map(v => +v.toFixed(4)),
+      scaling: mesh.scaling.clone().map(v => +v.toFixed(3)),
+      bboxMin: bi.boundingVectorMin.map(v => +v.toFixed(3)),
+      bboxMax: bi.boundingVectorMax.map(v => +v.toFixed(3)),
+    };
+  }
+
+  // Also find the source mesh for createInstance (meshes with name containing 'Collider')
+  const colliderKeys = keys.map(k => 'Collider_' + k);
+  const srcInfo = {};
+  for (const mesh of result.meshes) {
+    if (!colliderKeys.includes(mesh.name)) continue;
+    // Find the sibling visual mesh by matching base name
+    const baseName = mesh.name.replace('Collider_', '');
+    const visMesh = result.meshes.find(m => m.name === baseName || m.name.startsWith(baseName + '.'));
+    srcInfo[baseName] = {
+      colliderPos: mesh.position.clone().map(v => +v.toFixed(3)),
+      colliderRot: mesh.rotation.clone().map(v => +v.toFixed(4)),
+      colliderScale: mesh.scaling ? mesh.scaling.map(v => +v.toFixed(3)) : null,
+    };
+  }
+
+  resolve({ info, srcInfo });
+}
+
+setTimeout(probe, 100);
+</script>
+<style>body{margin:0;overflow:hidden;background:#222;color:#fff;font-family:sans-serif;padding:1em}</style>
+</body>
+</html>

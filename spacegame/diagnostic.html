@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>Module Diagnostic</title></head>
+<body>
+<h1>Module Loading Diagnostic</h1>
+<div id="output"></div>
+<script>
+  const out = document.getElementById('output');
+  function log(msg) {
+    const d = document.createElement('div');
+    d.textContent = msg;
+    out.appendChild(d);
+    console.log(msg);
+  }
+
+  (async () => {
+    try {
+      log('[1] Loading Three.js...');
+      const THREE = await import('https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js');
+      log('[2] Three.js loaded, __THREE__:', typeof window.__THREE__);
+
+      // Check WebGL support
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        if (gl) {
+          log('[3] WebGL context created successfully');
+        } else {
+          log('[3] WARNING: WebGL context NOT created!');
+        }
+      } catch(e) {
+        log('[3] WebGL error:', e.message);
+      }
+
+      // Now try loading config.js (which imports Three.js and creates THREE.Vector3 instances)
+      log('[4] Loading config.js...');
+      const Config = await import('./js/config.js');
+      log('[5] config.js exports:', Object.keys(Config));
+      log('[6] state object type:', typeof Config.state);
+
+      // Check if state.rocketPos is a valid THREE.Vector3
+      try {
+        log('[7] state.rocketPos:', Config.state?.rocketPos ? 'exists' : 'null');
+        log('[8] state.rocketPos.x:', Config.state?.rocketPos?.x ?? 'undefined');
+      } catch(e) {
+        log('[7-8] Error accessing state:', e.message);
+      }
+
+      // Now try loading engine.js (which creates THREE.Scene, THREE.Color, etc.)
+      log('[9] Loading engine.js...');
+      const Engine = await import('./js/engine.js');
+      log('[10] engine.js exports:', Object.keys(Engine));
+      log('[11] scene type:', typeof Engine.scene);
+
+    } catch(e) {
+      log('[ERROR]', e.message);
+      if (e.stack) log('[STACK]', e.stack.substring(0, 500));
+    }
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+await page.goto('http://localhost:8765/virtual-flight/index.html?test', { waitUntil: 'domcontentloaded' });
+await page.waitForFunction(() => window.__flightSimDebug?.ready, null, { timeout: 60000 });
+await page.waitForFunction(() => window.__flightSimDebug.phase === 'menu');
+await page.click('#startBtn');
+await page.waitForFunction(() => window.__flightSimDebug.phase === 'flying', null, { timeout: 20000 });
+await page.evaluate(() => window.__flightSimDebug.pause());
+await page.evaluate(() => {
+  const el = document.getElementById('pauseOverlay');
+  if (el) el.style.display = 'none';
+});
+await page.evaluate(() => {
+  const d = window.__flightSimDebug;
+  const p = d.player.object.position;
+  const n = p.clone().normalize();
+  d.player.object.visible = false;
+  d.player.object.position.copy(n).multiplyScalar(20000 + 16000);
+  d.player.altitude = 16000;
+  d.camera.position.copy(n).multiplyScalar(20000 + 16000);
+  const V = d.camera.up.constructor;
+  d.camera.up.copy(Math.abs(n.y) < 0.9 ? new V(0, 1, 0) : new V(1, 0, 0));
+  d.camera.lookAt(0, 0, 0);
+  d.camera.updateProjectionMatrix();
+});
+await new Promise(r => setTimeout(r, 800));
+await page.screenshot({ path: 'test-shots/probe-space.png' });
+console.log('errors', JSON.stringify(errors));
+await browser.close();
