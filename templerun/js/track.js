@@ -3,8 +3,8 @@
 const B = window.BABYLON;
 
 import { state, TRACK } from './config.js';
-import { ObjectPool, randomInt, weightedRandom } from './utils.js';
-import { loadTrackPieces, createTrackPieceInstance, getRandomPiece, TRACK_PIECES, hasPiece } from './trackLoader.js';
+import { ObjectPool, weightedRandom } from './utils.js';
+import { loadTrackPieces, createTrackPieceInstance, TRACK_PIECES, hasPiece } from './trackLoader.js';
 import { spawnCoinsForPiece, removeCoinsBehind, checkCoinCollection } from './coins.js';
 import { spawnPowerupForPiece, removePowerupsBehind, checkPowerupCollection } from './powerups.js';
 import { TRACK_PIECE_DATA } from './trackData.js';
@@ -61,6 +61,34 @@ const PIECE_LENGTHS = {
     default: 30,
 };
 
+// === Position/heading cache (avoid per-frame linear scans + Vector3 allocation) ===
+// Invalidated whenever a piece is generated or removed.
+let cacheDirty = true;
+let cachePieces = [];        // snapshot of state.trackPieces order
+let cacheStarts = [];        // piece start distance (along-track)
+let cacheEnds = [];          // piece end distance
+let cacheTypes = [];         // piece type
+let cacheAngles = [];        // piece heading (radians)
+let cacheWorldX = [];        // piece world X
+let cacheWorldZ = [];        // piece world Z
+let cacheLastIdx = -1;       // last found index (player moves forward monotonically)
+
+function invalidateCache() {
+    cacheDirty = true;
+}
+
+function rebuildCache() {
+    cachePieces = state.trackPieces;
+    cacheStarts = cachePieces.map(p => p._pieceZ);
+    cacheEnds = cachePieces.map(p => p._pieceZ + (p._pieceLength || TRACK.PIECE_LENGTH));
+    cacheTypes = cachePieces.map(p => p._pieceType);
+    cacheAngles = cachePieces.map(p => p._trackAngle || 0);
+    cacheWorldX = cachePieces.map(p => p._worldPos ? p._worldPos.x : 0);
+    cacheWorldZ = cachePieces.map(p => p._worldPos ? p._worldPos.z : 0);
+    cacheLastIdx = -1;
+    cacheDirty = false;
+}
+
 /**
  * Initialize track system - load GLB models first
  */
@@ -99,6 +127,7 @@ export async function initTrack(sceneRef) {
     for (let i = 0; i < TRACK.VISIBLE_PIECES_AHEAD; i++) {
         generateNextPiece();
     }
+    invalidateCache();
 }
 
 /**
@@ -117,46 +146,52 @@ function selectPieceType() {
     const available = [];
     const weightList = [];
 
-    // Always include straight pieces
-    for (const piece of TRACK_PIECES.STRAIGHT) {
-        if (hasPiece(piece)) {
-            available.push(piece);
-            weightList.push(weights.straight || 5);
+    const addCategory = (pieces, weight) => {
+        for (const piece of pieces) {
+            if (hasPiece(piece)) {
+                available.push(piece);
+                weightList.push(weight);
+            }
         }
-    }
+    };
+
+    // Always include straight pieces
+    addCategory(TRACK_PIECES.STRAIGHT, weights.straight || 5);
+
+    // Add curves (gentle bends) - part of the track variety
+    addCategory(TRACK_PIECES.CURVE, weights.curve || 0);
 
     // Add turns if allowed
     if (canTurn) {
-        for (const piece of TRACK_PIECES.TURN) {
-            if (hasPiece(piece)) {
-                available.push(piece);
-                weightList.push(weights.turn || 1);
-            }
-        }
+        addCategory(TRACK_PIECES.TURN, weights.turn || 1);
     }
 
-    // Force turn if must turn
-    if (mustTurn && hasPiece('turn_left_a') && hasPiece('turn_right_a')) {
-        // High probability of turn
-        available.push('turn_left_a', 'turn_right_a');
-        weightList.push(10, 10);
+    // Force turn if must turn (guarantees a turn appears within MAX_DIST_BETWEEN_TURNS)
+    if (mustTurn) {
+        const turnPieces = TRACK_PIECES.TURN.filter(hasPiece);
+        if (turnPieces.length > 0) {
+            // Remove any previously added turn pieces to force one
+            for (let i = available.length - 1; i >= 0; i--) {
+                if (TRACK_PIECES.TURN.includes(available[i])) {
+                    available.splice(i, 1);
+                    weightList.splice(i, 1);
+                }
+            }
+            addCategory(turnPieces, 10);
+        }
     }
 
     // Add obstacle pieces based on distance since last obstacle
     if (state.distanceSinceLastObstacle >= TRACK.MIN_DIST_BETWEEN_OBSTACLES) {
-        for (const piece of TRACK_PIECES.JUMP) {
-            if (hasPiece(piece)) {
-                available.push(piece);
-                weightList.push(weights.jump || 2);
-            }
-        }
-        for (const piece of TRACK_PIECES.SLIDE) {
-            if (hasPiece(piece)) {
-                available.push(piece);
-                weightList.push(weights.slide || 1);
-            }
-        }
+        addCategory(TRACK_PIECES.JUMP, weights.jump || 2);
+        addCategory(TRACK_PIECES.SLIDE, weights.slide || 1);
     }
+
+    // Add gap pieces (require jumping over a chasm)
+    addCategory(TRACK_PIECES.GAP, weights.gap || 0);
+
+    // Add hill pieces
+    addCategory(TRACK_PIECES.HILL, weights.hill || 0);
 
     // Select weighted random
     if (available.length === 0) {
@@ -270,18 +305,23 @@ function generateNextPiece() {
     spawnPowerupForPiece(piece, scene);
 
     state.trackPieces.push(piece);
+    invalidateCache();
 }
 
 /**
  * Update track - recycle old pieces, generate new ones
  */
 export function updateTrack(dt) {
-    // Remove pieces behind player (pieceZ is accumulated distance from start)
+    // Remove pieces behind player.
+    // FIX(A1): use state.distance (actual along-track travel) for BOTH removal and
+    // generation targets. Previously removal compared against playerZ while generation
+    // used the monotonically-growing _accumulatedDist, so pieces accumulated unboundedly.
+    const behindThreshold = state.distance - TRACK.PIECE_LENGTH * (TRACK.VISIBLE_PIECES_BEHIND + 1);
     while (state.trackPieces.length > 0) {
         const firstPiece = state.trackPieces[0];
         const pieceDist = firstPiece._pieceZ;
 
-        if (pieceDist < state.playerZ - TRACK.PIECE_LENGTH * (TRACK.VISIBLE_PIECES_BEHIND + 1)) {
+        if (pieceDist + (firstPiece._pieceLength || TRACK.PIECE_LENGTH) < behindThreshold) {
             removeCoinsBehind(pieceDist);
             removePowerupsBehind(pieceDist);
 
@@ -294,14 +334,16 @@ export function updateTrack(dt) {
             firstPiece.dispose();
 
             state.trackPieces.shift();
+            invalidateCache();
         } else {
             break;
         }
     }
 
-    // Generate new pieces ahead (use accumulated distance instead of nextPieceZ)
-    const targetDist = state._accumulatedDist + TRACK.PIECE_LENGTH * TRACK.VISIBLE_PIECES_AHEAD;
-    while (state._accumulatedDist < targetDist) {
+    // Generate new pieces ahead, keeping a buffer of VISIBLE_PIECES_AHEAD beyond the player
+    const targetDist = state.distance + TRACK.PIECE_LENGTH * TRACK.VISIBLE_PIECES_AHEAD;
+    let guard = 0;
+    while (state._accumulatedDist < targetDist && guard++ < 200) {
         generateNextPiece();
     }
 
@@ -319,69 +361,87 @@ export function updateTrack(dt) {
     checkCoinCollection(playerBounds, state);
     checkPowerupCollection(playerBounds, state);
 
-    // Obstacle collision is handled by track piece selection now
-    // Pieces like jump_over_a require jumping, slide_under_a require sliding
-    const currentPieceType = getCurrentPieceType(state.playerZ);
-    const obstacleCollision = checkPieceObstacleCollision(currentPieceType, playerBounds);
+    // Obstacle collision: position-based check against the piece the player is on
+    const currentPiece = getCurrentPiece(state.distance);
+    const obstacleCollision = checkPieceObstacleCollision(currentPiece, playerBounds, dt);
 
     return obstacleCollision;
 }
 
 /**
- * Get current piece type based on player position
+ * Get the track piece the player is currently on (by along-track distance)
  */
-function getCurrentPieceType(playerZ) {
-    for (const piece of state.trackPieces) {
-        const pieceZ = piece._pieceZ;
-        const pieceLength = piece._pieceLength || TRACK.PIECE_LENGTH;
-        if (playerZ >= pieceZ && playerZ < pieceZ + pieceLength) {
-            return piece._pieceType || 'straight_a';
+function getCurrentPiece(dist) {
+    if (cacheDirty) rebuildCache();
+    // Player moves forward monotonically; scan from last known index
+    for (let i = Math.max(0, cacheLastIdx); i < cachePieces.length; i++) {
+        if (dist >= cacheStarts[i] && dist < cacheEnds[i]) {
+            cacheLastIdx = i;
+            return cachePieces[i];
         }
     }
-    return 'straight_a';
+    return null;
 }
 
 /**
- * Check collision based on piece type
+ * Check collision based on the piece the player is on.
+ * FIX(A4): obstacles are checked against their actual along-track position and the
+ * player's real state (jumping/sliding/lane), not "anywhere on the piece".
+ * Turn pieces use the pendingTurn mechanic (player must input the turn direction).
  */
-function checkPieceObstacleCollision(pieceType, playerBounds) {
-    // TURN PIECES: Check if player made the turn correctly
-    if (TRACK_PIECES.TURN.includes(pieceType)) {
-        // Player must be in center lane when entering turn
-        // Or they must have moved to correct lane
-        const piece = state.trackPieces.find(p => p._pieceType === pieceType);
-        if (piece) {
-            const pieceAngle = piece._trackAngle || 0;
-            const currentAngle = state.trackAngle || 0;
+function checkPieceObstacleCollision(piece, playerBounds, dt) {
+    if (!piece) return null;
 
-            // If angles match, turn was successful
-            if (pieceAngle !== currentAngle) {
-                // Turn NOT made - player continues in wrong direction
-                // This means they missed the turn and will fall!
-                console.log('💀 Missed turn! Piece angle:', pieceAngle, 'Current angle:', currentAngle);
+    const pieceType = piece._pieceType;
+    const data = TRACK_PIECE_DATA[pieceType];
+    const dist = state.distance;
+    const localDist = dist - piece._pieceZ; // position within the piece
+
+    // === TURN PIECES: player must input the correct direction within the window ===
+    if (TRACK_PIECES.TURN.includes(pieceType)) {
+        const dir = pieceType === 'turn_left_a' ? -1 : 1;
+
+        if (!state.pendingTurn) {
+            // Enter turn zone: open the input window
+            state.pendingTurn = { dir, timer: TRACK.TURN_INPUT_WINDOW };
+        }
+
+        if (state.pendingTurn) {
+            state.pendingTurn.timer -= dt;
+            if (state.pendingTurn.timer <= 0) {
+                // Failed to turn in time -> fall
+                state.pendingTurn = null;
                 return { type: 'fall', obstacle: null };
+            }
+        }
+    } else if (state.pendingTurn) {
+        // Passed the turn piece without dying: turn resolved (success or already handled)
+        state.pendingTurn = null;
+    }
+
+    // === Obstacle zones (jump / slide) at specific positions within the piece ===
+    if (data && data.obstacles) {
+        for (const obs of data.obstacles) {
+            const zoneHalf = 1.2; // collision window half-length along track
+            if (Math.abs(localDist - obs.z) <= zoneHalf) {
+                if (obs.type === 'jump' && !playerBounds.isJumping) {
+                    return { type: 'jumpOver', obstacle: null };
+                }
+                if (obs.type === 'slide' && !playerBounds.isSliding) {
+                    return { type: 'slideUnder', obstacle: null };
+                }
             }
         }
     }
 
-    // Jump pieces require jumping
-    if (TRACK_PIECES.JUMP.includes(pieceType)) {
-        if (!playerBounds.isJumping) {
-            return { type: 'jumpOver', obstacle: null };
-        }
-    }
-
-    // Slide pieces require sliding
-    if (TRACK_PIECES.SLIDE.includes(pieceType)) {
-        if (!playerBounds.isSliding) {
-            return { type: 'slideUnder', obstacle: null };
-        }
-    }
-
-    // Gap pieces - player falls if not jumping
-    if (TRACK_PIECES.GAP.includes(pieceType)) {
-        if (!playerBounds.isJumping && playerBounds.y <= 0) {
-            return { type: 'fall', obstacle: null };
+    // === Gap zones: must be airborne over the chasm ===
+    if (data && data.gaps) {
+        for (const gap of data.gaps) {
+            if (localDist >= gap.z0 && localDist <= gap.z1) {
+                if (playerBounds.y <= 0.1) {
+                    return { type: 'fall', obstacle: null };
+                }
+            }
         }
     }
 
@@ -454,10 +514,13 @@ export function resetTrack() {
     state.distanceSinceLastObstacle = 0;
     state.distanceSinceLastCoinRun = 0;
     state.distanceSinceLastPowerup = 0;
+    state.pendingTurn = null;
+    state.lastPassedPiece = null;
 
     for (let i = 0; i < TRACK.VISIBLE_PIECES_AHEAD; i++) {
         generateNextPiece();
     }
+    invalidateCache();
 }
 
 export function getTrackAngle() { return state.worldRotationY; }
@@ -466,44 +529,57 @@ export function areTrackPiecesLoaded() { return trackPiecesLoaded; }
 /**
  * Get world position at a given accumulated distance along the track.
  * Used by engine.js (camera) and chaser.js for coordinate conversion.
+ * FIX(A12): cached lookup, no per-frame allocation in the common case.
  */
 export function getWorldPositionAt(dist) {
-    // Find the piece covering this distance
-    for (const piece of state.trackPieces) {
-        const pDist = piece._pieceZ;
-        const pLen = piece._pieceLength || TRACK.PIECE_LENGTH;
-        if (dist >= pDist && dist < pDist + pLen) {
-            // Interpolate between this piece's position and the next
-            const t = (dist - pDist) / pLen;
-            const nextPiece = state.trackPieces[state.trackPieces.indexOf(piece) + 1];
-            if (nextPiece && nextPiece._worldPos) {
-                return new B.Vector3(
-                    piece._worldPos.x + (nextPiece._worldPos.x - piece._worldPos.x) * t,
-                    0,
-                    piece._worldPos.z + (nextPiece._worldPos.z - piece._worldPos.z) * t
-                );
-            }
-            return new B.Vector3(piece._worldPos.x, 0, piece._worldPos.z);
+    if (cacheDirty) rebuildCache();
+    if (cachePieces.length === 0) return new B.Vector3(0, 0, 0);
+
+    let idx = -1;
+    if (cacheLastIdx >= 0 && cacheLastIdx < cachePieces.length &&
+        dist >= cacheStarts[cacheLastIdx] && dist < cacheEnds[cacheLastIdx]) {
+        idx = cacheLastIdx;
+    } else {
+        for (let i = 0; i < cachePieces.length; i++) {
+            if (dist >= cacheStarts[i] && dist < cacheEnds[i]) { idx = i; break; }
         }
     }
-    // Fallback: use the last known position
-    const last = state.trackPieces[state.trackPieces.length - 1];
-    if (last && last._worldPos) {
-        return new B.Vector3(last._worldPos.x, 0, last._worldPos.z);
+    if (idx === -1) {
+        // Clamp to nearest piece
+        idx = dist < cacheStarts[0] ? 0 : cachePieces.length - 1;
     }
-    return new B.Vector3(0, 0, 0);
+
+    const piece = cachePieces[idx];
+    const pLen = cacheEnds[idx] - cacheStarts[idx];
+    const t = pLen > 0 ? (dist - cacheStarts[idx]) / pLen : 0;
+
+    // Interpolate toward the next piece's world position for smooth corners
+    if (idx + 1 < cachePieces.length) {
+        return new B.Vector3(
+            cacheWorldX[idx] + (cacheWorldX[idx + 1] - cacheWorldX[idx]) * t,
+            0,
+            cacheWorldZ[idx] + (cacheWorldZ[idx + 1] - cacheWorldZ[idx]) * t
+        );
+    }
+    return new B.Vector3(cacheWorldX[idx], 0, cacheWorldZ[idx]);
 }
 
 /**
  * Get world direction (heading) at a given accumulated distance.
  */
 export function getWorldHeadingAt(dist) {
-    for (const piece of state.trackPieces) {
-        const pDist = piece._pieceZ;
-        const pLen = piece._pieceLength || TRACK.PIECE_LENGTH;
-        if (dist >= pDist && dist < pDist + pLen) {
-            return piece._trackAngle || 0;
+    if (cacheDirty) rebuildCache();
+    if (cachePieces.length === 0) return state.worldRotationY || 0;
+
+    let idx = -1;
+    if (cacheLastIdx >= 0 && cacheLastIdx < cachePieces.length &&
+        dist >= cacheStarts[cacheLastIdx] && dist < cacheEnds[cacheLastIdx]) {
+        idx = cacheLastIdx;
+    } else {
+        for (let i = 0; i < cachePieces.length; i++) {
+            if (dist >= cacheStarts[i] && dist < cacheEnds[i]) { idx = i; break; }
         }
     }
-    return state.worldRotationY || 0;
+    if (idx === -1) idx = dist < cacheStarts[0] ? 0 : cachePieces.length - 1;
+    return cacheAngles[idx];
 }

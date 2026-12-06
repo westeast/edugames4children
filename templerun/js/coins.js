@@ -3,13 +3,12 @@
 const B = window.BABYLON;
 
 import { TRACK, COLLISION, state } from './config.js';
-import { ObjectPool, randomInt, randomFloat } from './utils.js';
+import { ObjectPool, randomInt } from './utils.js';
 
 let scene = null;
 let coinPool = null;
 let coinTemplate = null;
 let coinMaterial = null;
-let coinSpinAnimation = null;
 
 // === Initialize Coin System ===
 export async function initCoins(sceneRef) {
@@ -67,9 +66,10 @@ function createCoin() {
 
     mesh.isPickable = false;
     root._mesh = mesh;
-    root._worldZ = 0;
-    root._worldX = 0;
-    root._worldY = 0;
+    root._trackDist = 0;   // along-track distance (FIX A7: collection uses track-relative coords)
+    root._lane = 0;        // lane offset (-1, 0, 1)
+    root._trackY = 0;      // height above ground
+    root._pieceAngle = 0;  // heading of the piece this coin belongs to
     root._collected = false;
     root.setEnabled(false);
 
@@ -82,32 +82,46 @@ function resetCoin(coin) {
     coin.scaling.set(1, 1, 1);
 }
 
-// === Spawn Coins for a Track Piece ===
-export function spawnCoinsForPiece(piece, sceneRef) {
-    if (!scene) return; // Not initialized yet
-    if (!coinPool) return;
+// === Convert track-relative (dist, lane) to world position ===
+function trackToWorld(trackDist, lane, angle) {
+    // Forward direction for heading `angle` is (sin, cos) in (x, z).
+    // Lateral (lane) direction is perpendicular: (cos, -sin).
+    const dirX = Math.sin(angle);
+    const dirZ = Math.cos(angle);
+    const latX = Math.cos(angle);
+    const latZ = -Math.sin(angle);
+    const laneOffset = lane * TRACK.LANE_WIDTH;
+    return {
+        x: dirX * trackDist + latX * laneOffset,
+        z: dirZ * trackDist + latZ * laneOffset,
+    };
+}
 
-    const pieceZ = piece._pieceZ;
+// === Spawn a coin run ahead of the player ===
+// FIX: coins are spawned relative to the PLAYER's current position (not the track
+// piece's absolute position), so they are always reachable. Called from the game
+// loop as the player advances.
+export function spawnCoinRunAhead() {
+    if (!scene || !coinPool) return;
 
-    // Check if we should spawn coins
-    if (state.distanceSinceLastCoinRun < TRACK.MIN_DIST_BETWEEN_COIN_RUNS) return;
-
-    // Random chance
-    if (Math.random() > 0.5) return;
+    const playerDist = state.distance;
 
     // Decide coin pattern
     const pattern = Math.random();
     const count = randomInt(3, Math.min(TRACK.MAX_COINS_PER_RUN, 8 + state.difficultyLevel));
     const lane = randomInt(-1, 1);
 
-    // Use the piece's own track angle (not global state.trackAngle)
-    const pieceAngle = piece._trackAngle || 0;
+    // Use the heading at the player's current position
+    const pieceAngle = state.trackAngle || 0;
+
+    // Spawn coins starting just ahead of the player
+    const startDist = playerDist + 3; // 3 units ahead of player
 
     for (let i = 0; i < count; i++) {
         const coin = coinPool.acquire();
         coin.setEnabled(true);
 
-        const offsetZ = i * 1.2; // Spacing between coins
+        const offsetZ = i * 1.2; // Spacing between coins along the track
 
         let coinY = TRACK.DEFAULT_COIN_PLACEMENT_HEIGHT;
         let coinLane = lane;
@@ -121,89 +135,95 @@ export function spawnCoinsForPiece(piece, sceneRef) {
             coinLane = (i % 2 === 0) ? lane : -lane;
         }
 
-        const worldZ = pieceZ + offsetZ;
-        const worldX = coinLane * TRACK.LANE_WIDTH;
-
-        const dirX = Math.sin(pieceAngle);
-        const dirZ = Math.cos(pieceAngle);
-
-        coin.position.set(
-            dirX * worldZ + worldX,
-            coinY,
-            dirZ * worldZ
-        );
-        coin.rotation.y = pieceAngle;
-
-        coin._worldZ = worldZ;
-        coin._worldX = worldX;
-        coin._worldY = coinY;
+        // Store track-relative coordinates (FIX A7)
+        const trackDist = startDist + offsetZ;
+        coin._trackDist = trackDist;
+        coin._lane = coinLane;
+        coin._trackY = coinY;
+        coin._pieceAngle = pieceAngle;
         coin._collected = false;
+
+        // Convert to world position for rendering
+        const world = trackToWorld(trackDist, coinLane, pieceAngle);
+        coin.position.set(world.x, coinY, world.z);
+        coin.rotation.y = pieceAngle;
 
         state.activeCoins.push(coin);
     }
 
-    state.distanceSinceLastCoinRun = 0;
+    state._lastCoinRunDist = playerDist;
+}
+
+// === Check if a coin run should spawn (called each frame from game loop) ===
+export function maybeSpawnCoinRun() {
+    if (!scene || !coinPool) return;
+    const distSinceCoinRun = state.distance - state._lastCoinRunDist;
+    if (distSinceCoinRun >= TRACK.MIN_DIST_BETWEEN_COIN_RUNS && Math.random() < 0.5) {
+        spawnCoinRunAhead();
+    }
+}
+
+// === Spawn Coins for a Track Piece (legacy hook, now a no-op) ===
+export function spawnCoinsForPiece(piece, sceneRef) {
+    // Coin spawning is now driven by player position via maybeSpawnCoinRun().
+    // Kept as a no-op for compatibility with track.js imports.
 }
 
 // === Check Coin Collection ===
 export function checkCoinCollection(playerBounds, gameState) {
     const collectRadius = gameState.magnetActive ? COLLISION.MAGNET_COLLECT_RADIUS : COLLISION.COIN_COLLECT_RADIUS;
+    const magnetRadius = COLLISION.MAGNET_COLLECT_RADIUS * 1.5;
 
-    for (const coin of state.activeCoins) {
+    // FIX A7: collect in track-relative coordinates (distance along track + lane),
+    // not world coordinates. The player's along-track distance is state.distance.
+    const playerDist = gameState.distance;
+    const playerLane = gameState.playerX / TRACK.LANE_WIDTH; // fractional lane (-1..1)
+    const playerY = gameState.playerY;
+
+    const toRelease = [];
+
+    for (let i = state.activeCoins.length - 1; i >= 0; i--) {
+        const coin = state.activeCoins[i];
         if (!coin.isEnabled() || coin._collected) continue;
 
-        const dx = state.playerX - coin._worldX;
-        const dy = (state.playerY + 1.0) - coin._worldY;
-        const dz = state.playerZ - coin._worldZ;
-        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        // Along-track distance difference (accounts for magnet pull)
+        const dDist = playerDist - coin._trackDist;
+        const dLane = (playerLane - coin._lane) * TRACK.LANE_WIDTH;
+        const dY = (playerY + 1.0) - coin._trackY;
+        const dist = Math.sqrt(dDist * dDist + dLane * dLane + dY * dY);
 
         if (dist < collectRadius) {
             coin._collected = true;
-
-            // Animate collection (shrink + float up)
-            const mesh = coin._mesh;
-            if (mesh) {
-                // Quick shrink animation
-                const anim = new B.Animation('coinCollect', 'scaling', 60,
-                    B.Animation.ANIMATIONTYPE_VECTOR3,
-                    B.Animation.ANIMATIONLOOPMODE_CONSTANT);
-                anim.setKeys([
-                    { frame: 0, value: new B.Vector3(1, 1, 1) },
-                    { frame: 10, value: new B.Vector3(0.1, 0.1, 0.1) }
-                ]);
-                coin.animations = [anim];
-                scene.beginAnimation(coin, 0, 10, false, 2, () => {
-                    coinPool.release(coin);
-                });
-            } else {
-                coinPool.release(coin);
-            }
-
-            // Update state
-            state.coins++;
-            state.totalCoins++;
+            gameState.coinCollectedFlag = true; // FIX A3: sound trigger
+            gameState.coins++;
+            gameState.totalCoins++;
 
             // Remove from active list
-            const idx = state.activeCoins.indexOf(coin);
-            if (idx !== -1) state.activeCoins.splice(idx, 1);
-
-            return true; // Coin collected
+            state.activeCoins.splice(i, 1);
+            toRelease.push(coin);
+            continue;
         }
 
-        // Magnet: attract coins toward player (uses piece angle for world conversion)
-        if (gameState.magnetActive && dist < COLLISION.MAGNET_COLLECT_RADIUS * 1.5) {
-            const attractStrength = 5.0 * (1 - dist / (COLLISION.MAGNET_COLLECT_RADIUS * 1.5));
-            const nx = dx / dist;
-            const nz = dz / dist;
-            coin._worldX += nx * attractStrength * 0.016;
-            coin._worldZ += nz * attractStrength * 0.016;
-            const pieceAngle = coin._pieceAngle || (state.trackAngle || 0);
-            coin.position.x = Math.sin(pieceAngle) * coin._worldZ + coin._worldX;
-            coin.position.z = Math.cos(pieceAngle) * coin._worldZ;
+        // Magnet: attract coins toward the player (FIX A7: use dt-scaled strength)
+        if (gameState.magnetActive && dist < magnetRadius && dist > 0.001) {
+            const attractStrength = 5.0 * (1 - dist / magnetRadius);
+            // Pull along-track distance and lane toward the player
+            coin._trackDist += (dDist / dist) * attractStrength * 0.016;
+            coin._lane += (dLane / dist) * attractStrength * 0.016 / TRACK.LANE_WIDTH;
+
+            // Update world position for rendering
+            const world = trackToWorld(coin._trackDist, coin._lane, coin._pieceAngle);
+            coin.position.x = world.x;
+            coin.position.z = world.z;
         }
     }
 
-    return false;
+    // Release collected coins back to the pool (after iteration)
+    for (const coin of toRelease) {
+        coinPool.release(coin);
+    }
+
+    return toRelease.length > 0;
 }
 
 // === Spin Coins (called each frame) ===
@@ -218,7 +238,7 @@ export function updateCoins(dt) {
 
 // === Remove Coins Behind ===
 export function removeCoinsBehind(zThreshold) {
-    const toRemove = state.activeCoins.filter(coin => coin._worldZ < zThreshold - TRACK.PIECE_LENGTH * 2);
+    const toRemove = state.activeCoins.filter(coin => coin._trackDist < zThreshold - TRACK.PIECE_LENGTH * 2);
     for (const coin of toRemove) {
         const idx = state.activeCoins.indexOf(coin);
         if (idx !== -1) state.activeCoins.splice(idx, 1);

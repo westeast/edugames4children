@@ -55,9 +55,29 @@ export function updateHUD() {
 }
 
 // === Update Power-up Indicators ===
+// FIX(A11): cache DOM elements and only rebuild innerHTML when state changes
+let lastPowerupState = { shield: false, boost: false, magnet: false };
+let powerupContainer = null;
+
 function updatePowerupIndicators() {
-    const container = document.getElementById('hudPowerups');
-    if (!container) return;
+    if (!powerupContainer) {
+        powerupContainer = document.getElementById('hudPowerups');
+        if (!powerupContainer) return;
+    }
+
+    // Only rebuild if state changed
+    const stateChanged =
+        lastPowerupState.shield !== state.shieldActive ||
+        lastPowerupState.boost !== state.boostActive ||
+        lastPowerupState.magnet !== state.magnetActive;
+
+    if (!stateChanged) return;
+
+    lastPowerupState = {
+        shield: state.shieldActive,
+        boost: state.boostActive,
+        magnet: state.magnetActive
+    };
 
     let html = '';
 
@@ -82,7 +102,7 @@ function updatePowerupIndicators() {
         </div>`;
     }
 
-    container.innerHTML = html;
+    powerupContainer.innerHTML = html;
 }
 
 // === Update Menu Stats ===

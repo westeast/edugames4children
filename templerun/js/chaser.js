@@ -155,17 +155,24 @@ function updateChaserPosition() {
     const scaleFactor = Math.max(0.5, 1.0 - state.chaserDistance / CHASER.MAX_DISTANCE * 0.5);
     chaserRoot.scaling.set(scaleFactor, scaleFactor, scaleFactor);
 
-    // Visibility
-    const isClose = state.chaserDistance < 20;
-    chaserRoot.setEnabled(isClose || state.gamePhase === 'playing');
+    // FIX A9: visibility based on distance, not "always on while playing".
+    // The chaser is a threat cue — show it when it is close enough to matter.
+    const isClose = state.chaserDistance < 25;
+    chaserRoot.setEnabled(isClose);
 }
 
 // === Chaser Catches Up (called when player stumbles) ===
 export function chaserCatchUp() {
     state.chaserDistance = Math.max(2, state.chaserDistance - CHASER.STUMBLE_CATCH_UP);
     state.chaserCatchingUp = true;
-    setTimeout(() => { state.chaserCatchingUp = false; }, 2000);
+    // FIX A17: guard against stale timers firing after a restart
+    if (chaserCatchUpTimer) clearTimeout(chaserCatchUpTimer);
+    chaserCatchUpTimer = setTimeout(() => {
+        state.chaserCatchingUp = false;
+        chaserCatchUpTimer = null;
+    }, 2000);
 }
+let chaserCatchUpTimer = null;
 
 // === Get Chaser Root ===
 export function getChaserRoot() { return chaserRoot; }

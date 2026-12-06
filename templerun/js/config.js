@@ -7,11 +7,12 @@ export const TRACK = {
     PIECE_LENGTH: 30,               // Length of one track segment
     VISIBLE_PIECES_AHEAD: 12,       // How many pieces to generate ahead
     VISIBLE_PIECES_BEHIND: 4,       // How many pieces to keep behind
-    MIN_DIST_BETWEEN_TURNS: 80,
-    MAX_DIST_BETWEEN_TURNS: 200,
+    MIN_DIST_BETWEEN_TURNS: 60,     // Along-track units (pieces are 5-30 long)
+    MAX_DIST_BETWEEN_TURNS: 150,
     MIN_DIST_BETWEEN_OBSTACLES: 30,
     MAX_DIST_BETWEEN_OBSTACLES: 80,
     MIN_DIST_AFTER_TURN_FOR_OBSTACLE: 20,
+    TURN_INPUT_WINDOW: 2.5,         // Seconds the player has to input a turn direction
     MAX_BACK_TO_BACK_OBSTACLES: 2,
     DOUBLE_OBSTACLE_PERCENT: 0.3,
     MIN_DIST_BETWEEN_COIN_RUNS: 80,
@@ -54,7 +55,7 @@ export const COLLISION = {
     PLAYER_RADIUS: 0.4,             // Player collision radius
     PLAYER_HEIGHT: 1.8,             // Player standing height
     PLAYER_SLIDE_HEIGHT: 0.6,       // Player sliding height
-    COIN_COLLECT_RADIUS: 1.0,       // Normal coin collection radius
+    COIN_COLLECT_RADIUS: 1.5,       // Normal coin collection radius (must exceed coin spacing 1.2)
     MAGNET_COLLECT_RADIUS: 5.0,     // Magnet powerup collection radius
     OBSTACLE_HIT_MARGIN: 0.2,       // Extra margin for obstacle collision
 };
@@ -136,6 +137,11 @@ export const state = {
     slideTimer: 0,
     turnDirection: 0,               // -1 left, 1 right
     turnProgress: 0,                // 0 to 1 for turn animation
+    invincibleTimer: 0,             // Seconds of post-hit invincibility (0 = vulnerable)
+    lastPassedPiece: null,          // Last track piece the player has fully passed (for one-shot collisions)
+
+    // Turn mechanic (player must input the turn direction while on a turn piece)
+    pendingTurn: null,              // { dir: -1|1, timer: seconds remaining }
 
     // Track direction (cumulative rotation in 90-degree steps)
     trackDirection: 0,              // 0=+Z, 1=+X, 2=-Z, 3=-X (mod 4)
@@ -145,6 +151,7 @@ export const state = {
     distance: 0,
     score: 0,
     coins: 0,
+    coinCollectedFlag: false,       // Set true by coins.js when a coin is collected this frame
     highScore: parseInt(localStorage.getItem('templeRunHighScore') || '0'),
     totalCoins: parseInt(localStorage.getItem('templeRunTotalCoins') || '0'),
 
@@ -179,6 +186,7 @@ export const state = {
     distanceSinceLastObstacle: 0,
     distanceSinceLastCoinRun: 0,
     distanceSinceLastPowerup: 0,
+    _lastCoinRunDist: 0,            // Player distance at last coin run spawn (FIX: player-relative spawning)
     consecutiveObstacles: 0,
 
     // Path-based track continuity state

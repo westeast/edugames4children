@@ -199,6 +199,16 @@ export function resetPlayer() {
     state.boostTimer = 0;
     state.magnetTimer = 0;
     state.chaserDistance = 30;
+    state.chaserCatchingUp = false;
+    state.invincibleTimer = 0;
+    state.pendingTurn = null;
+    state.lastPassedPiece = null;
+    state.coinCollectedFlag = false;
+    state.nextPieceZ = 0;
+    state._accumulatedDist = 0;
+    state._lastCoinRunDist = 0;
+    state.distanceSinceLastCoinRun = 0;
+    state.consecutiveObstacles = 0;
 
     playAnimation('run', true);
 }

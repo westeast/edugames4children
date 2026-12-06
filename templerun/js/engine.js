@@ -2,6 +2,8 @@
 
 const B = window.BABYLON;
 
+import { CAMERA } from './config.js';
+
 // === Engine ===
 let engine = null;
 let scene = null;
@@ -27,7 +29,8 @@ export function initEngine() {
     });
 
     // Set pixel ratio via engine property
-    engine._hardwareScalingLevel = 1 / Math.min(window.devicePixelRatio, 2);
+    // FIX(A13): _hardwareScalingLevel should be dpr (not 1/dpr) for high-DPI displays
+    engine._hardwareScalingLevel = Math.min(window.devicePixelRatio, 2);
 
     scene = new B.Scene(engine);
     scene.clearColor = new B.Color4(0.3, 0.15, 0.05, 1); // Warm dark sky
@@ -174,8 +177,9 @@ function createProceduralSky() {
 // === Update Camera Position ===
 export function updateCamera(playerX, playerY, playerZ, trackAngle, dt) {
     // Camera follows behind the player in the current track direction
-    const behindOffset = CAMERA_FOLLOW_DISTANCE;
-    const heightOffset = CAMERA_HEIGHT_OFFSET;
+    // FIX(A14): use config.CAMERA constants instead of hardcoded values
+    const behindOffset = CAMERA.FOLLOW_DISTANCE;
+    const heightOffset = CAMERA.HEIGHT_OFFSET;
 
     // Track direction vectors (heading from path-based system)
     const dirX = Math.sin(trackAngle);
@@ -187,22 +191,19 @@ export function updateCamera(playerX, playerY, playerZ, trackAngle, dt) {
     const targetCamZ = playerZ - dirZ * behindOffset;
 
     // Smooth interpolation
-    const lerpFactor = Math.min(dt * 5.0, 1.0);
+    const lerpFactor = Math.min(dt * CAMERA.LERP_SPEED, 1.0);
     cameraPosition.x += (targetCamX - cameraPosition.x) * lerpFactor;
     cameraPosition.y += (targetCamY - cameraPosition.y) * lerpFactor;
     cameraPosition.z += (targetCamZ - cameraPosition.z) * lerpFactor;
 
     // Look ahead of player (in world coordinates)
-    const lookX = playerX + dirX * 3;
+    const lookX = playerX + dirX * CAMERA.LOOK_AHEAD;
     const lookY = playerY + 1;
-    const lookZ = playerZ + dirZ * 3;
+    const lookZ = playerZ + dirZ * CAMERA.LOOK_AHEAD;
 
     camera.position.set(cameraPosition.x, cameraPosition.y, cameraPosition.z);
     camera.setTarget(new B.Vector3(lookX, lookY, lookZ));
 }
-
-const CAMERA_FOLLOW_DISTANCE = 8.0;
-const CAMERA_HEIGHT_OFFSET = 3.5;
 
 // === Render ===
 export function render() {

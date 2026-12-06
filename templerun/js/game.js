@@ -1,17 +1,17 @@
 // Temple Run - Main Game Entry Point
 
 import { state, GAME_PHASE } from './config.js';
-import { initEngine, updateCamera, render, getScene, getEngine } from './engine.js';
+import { initEngine, updateCamera, render } from './engine.js';
 import { setupKeyboardControls, setupTouchControls, setupMobileOrientation, getNextAction, clearActions } from './controls.js';
 import { loadCharacter, updateCharacterPosition, playAnimation } from './character.js';
-import { updatePlayer, getPlayerBounds, playerHit, resetPlayer } from './player.js';
-import { initTrack, updateTrack, resetTrack, getTrackAngle, getWorldPositionAt, getWorldHeadingAt } from './track.js';
-import { initObstacles } from './obstacles.js';
-import { initCoins, updateCoins } from './coins.js';
+import { updatePlayer, playerHit, resetPlayer } from './player.js';
+import { initTrack, updateTrack, resetTrack, getWorldPositionAt, getWorldHeadingAt } from './track.js';
+import { initCoins, updateCoins, maybeSpawnCoinRun } from './coins.js';
 import { initPowerups, updatePowerups, loadPowerupModels } from './powerups.js';
 import { loadChaser, updateChaser, chaserCatchUp } from './chaser.js';
 import { initUI, showScreen, showHUD, updateHUD, showGameOver, updateLoadingProgress, updateMenuStats } from './ui.js';
 import { playJump, playSlide, playCoinCollect, playPowerupCollect, playHit, playDeath, playTurn, playChaserGrowl, playShieldBreak, playBoostStart } from './audio.js';
+import { initEducation, updateEducation, toggleEducation } from './education.js';
 
 // === Game Initialization ===
 async function init() {
@@ -40,10 +40,10 @@ async function init() {
     updateLoadingProgress(70);
 
     // Initialize sub-systems
-    initObstacles(scene);
     await initCoins(scene);
     await loadPowerupModels(scene);
     initPowerups(scene);
+    initEducation(); // FIX(A19): Initialize educational content system
     updateLoadingProgress(85);
 
     // Setup controls
@@ -84,77 +84,94 @@ function gameLoop(timestamp) {
         // Get next input action
         const action = getNextAction();
 
-        // Handle pause action
+        // Handle pause action (FIX A2: do NOT return early — fall through to render())
         if (action === 'pause') {
             state.gamePhase = GAME_PHASE.PAUSED;
             showScreen('pause');
-            return;
-        }
-
-        // Update player movement
-        updatePlayer(dt, action);
-
-        // Play sound effects based on action
-        if (state.soundEnabled) {
-            switch (action) {
-                case 'jump': playJump(); break;
-                case 'slide': playSlide(); break;
-                case 'moveLeft':
-                case 'moveRight': playTurn(); break;
+        } else {
+            // Tick invincibility timer (post-hit grace period)
+            if (state.invincibleTimer > 0) {
+                state.invincibleTimer = Math.max(0, state.invincibleTimer - dt);
             }
-        }
 
-        // Update track (generates new pieces, removes old ones)
-        const collision = updateTrack(dt);
+            // Update player movement
+            updatePlayer(dt, action);
 
-        // Update coins (spin animation)
-        updateCoins(dt);
+            // === Turn mechanic: consume the input if it matches the pending turn ===
+            if (state.pendingTurn && action === 'moveLeft' && state.pendingTurn.dir === -1) {
+                state.pendingTurn = null; // Turn succeeded
+                state.turnDirection = -1;
+            } else if (state.pendingTurn && action === 'moveRight' && state.pendingTurn.dir === 1) {
+                state.pendingTurn = null; // Turn succeeded
+                state.turnDirection = 1;
+            }
 
-        // Update power-ups (timers, spin)
-        updatePowerups(dt);
+            // Play sound effects based on action
+            if (state.soundEnabled) {
+                switch (action) {
+                    case 'jump': playJump(); break;
+                    case 'slide': playSlide(); break;
+                    case 'moveLeft':
+                    case 'moveRight': playTurn(); break;
+                }
+            }
 
-        // Update chaser
-        updateChaser(dt);
+            // Update track (generates new pieces, removes old ones)
+            const collision = updateTrack(dt);
 
-        // Get path-aware world position and heading at player's Z location
-        const worldPos = getWorldPositionAt(state.playerZ);
-        const trackHeading = getWorldHeadingAt(state.playerZ);
+            // Update coins (spin animation)
+            updateCoins(dt);
 
-        // Update character position (world X from piece, Y from state, world Z from piece)
-        updateCharacterPosition(
-            worldPos.x,
-            state.playerY,
-            worldPos.z,
-            trackHeading,
-            state.isSliding
-        );
+            // Spawn coin runs ahead of the player (player-position-driven)
+            maybeSpawnCoinRun();
 
-        // Update camera using path-aware coordinates
-        const playerWorldX = worldPos.x;
-        const playerWorldZ = worldPos.z;
-        updateCamera(playerWorldX, state.playerY, playerWorldZ, trackHeading, dt);
+            // Update power-ups (timers, spin)
+            updatePowerups(dt);
 
-        // Update HUD
-        updateHUD();
+            // Update chaser
+            updateChaser(dt);
 
-        // Handle coin collection sound (throttled)
-        if (state.coins > 0 && state.soundEnabled && timestamp - lastCoinSoundTime > 80) {
-            playCoinCollect();
-            lastCoinSoundTime = timestamp;
-        }
+            // Update educational content (FIX A19)
+            updateEducation(dt);
 
-        // Handle power-up collection sound
-        // (This is handled in the powerup collection function)
+            // Get path-aware world position and heading at player's Z location
+            const worldPos = getWorldPositionAt(state.playerZ);
+            const trackHeading = getWorldHeadingAt(state.playerZ);
 
-        // Chaser growl (when close)
-        if (state.chaserDistance < 10 && state.soundEnabled && timestamp - lastGrowlTime > 3000) {
-            playChaserGrowl();
-            lastGrowlTime = timestamp;
-        }
+            // Update character position (world X from piece, Y from state, world Z from piece)
+            updateCharacterPosition(
+                worldPos.x,
+                state.playerY,
+                worldPos.z,
+                trackHeading,
+                state.isSliding
+            );
 
-        // Handle collision
-        if (collision) {
-            handleCollision(collision);
+            // Update camera using path-aware coordinates
+            const playerWorldX = worldPos.x;
+            const playerWorldZ = worldPos.z;
+            updateCamera(playerWorldX, state.playerY, playerWorldZ, trackHeading, dt);
+
+            // Update HUD
+            updateHUD();
+
+            // Handle coin collection sound (FIX A3: only when a coin was actually collected)
+            const coinCollected = checkCoinCollectionSound();
+            if (coinCollected && state.soundEnabled && timestamp - lastCoinSoundTime > 80) {
+                playCoinCollect();
+                lastCoinSoundTime = timestamp;
+            }
+
+            // Chaser growl (when close)
+            if (state.chaserDistance < 10 && state.soundEnabled && timestamp - lastGrowlTime > 3000) {
+                playChaserGrowl();
+                lastGrowlTime = timestamp;
+            }
+
+            // Handle collision
+            if (collision) {
+                handleCollision(collision);
+            }
         }
 
     } else if (state.gamePhase === GAME_PHASE.PAUSED) {
@@ -166,16 +183,27 @@ function gameLoop(timestamp) {
         }
     }
 
-    // Always render
+    // Always render (FIX A2: pause no longer skips this)
     render();
+}
+
+// Track whether a coin was collected this frame (set by coins.js via state.coinCollectedFlag)
+function checkCoinCollectionSound() {
+    if (state.coinCollectedFlag) { state.coinCollectedFlag = false; return true; }
+    return false;
 }
 
 // === Handle Collision ===
 function handleCollision(collision) {
+    // FIX A10: invincibility frames — after a shield break or hit, the player is
+    // briefly immune so the same obstacle doesn't re-trigger every frame.
+    if (state.invincibleTimer > 0) return;
+
     if (state.shieldActive) {
         // Shield absorbs the hit
         state.shieldActive = false;
         state.shieldTimer = 0;
+        state.invincibleTimer = 1.0; // 1s grace period
         if (state.soundEnabled) playShieldBreak();
         return;
     }
@@ -191,7 +219,7 @@ function handleCollision(collision) {
 
         // Show game over screen after brief delay
         setTimeout(() => {
-            showGameOver();
+            if (state.gamePhase === GAME_PHASE.GAMEOVER) showGameOver();
         }, 1000);
     }
 }
@@ -232,6 +260,11 @@ function setupButtonHandlers() {
     // Sensitivity slider
     document.getElementById('sensitivitySlider')?.addEventListener('input', (e) => {
         state.sensitivity = parseInt(e.target.value);
+    });
+
+    // Education toggle (FIX A19)
+    document.getElementById('educationToggle')?.addEventListener('change', (e) => {
+        toggleEducation(e.target.checked);
     });
 
     // Pause button
