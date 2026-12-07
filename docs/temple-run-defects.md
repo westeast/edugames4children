@@ -572,3 +572,19 @@
 
 - `templerun/js/track.js`（路径化分支锚点推进 + fallback 分支航向推进）
 - `docs/temple-run-defects.md`（本节追加）
+
+### D-42 道路/金币/道具网格在游玩时不可见（✅已修复，2026-12-07，T-41）★D-NEW 判定为真实缺陷
+
+- **现象描述**：第三人称跟随视角下仅见角色与追逐者，道路、金币、道具网格均不渲染（棕色空背景）。T-40 线上冒烟测试发现（`docs/temple-run-regression.md` 第 4 节，建议编号 D-42）。
+- **判定**：**真实缺陷**（非误报、非环境差异）。依据：代码层三处源/模板网格被 `setEnabled(false)`；运行时探针与真实游戏截图均证实「禁用源网格 → 实例不渲染，启用源网格 → 网格出现」。
+- **根因**：Babylon.js 中 InstancedMesh 的渲染挂在源网格（source mesh）的绘制调用上；源网格被禁用时其实例不渲染。三处源/模板网格被禁用：
+  - `templerun/js/trackLoader.js:106`（修复前）`mesh.setEnabled(false)` 禁用道路 GLB 源网格 → 道路实例不渲染。
+  - `templerun/js/coins.js:25`（修复前）`coinTemplate.setEnabled(false)` 禁用金币模板 → 金币实例不渲染。
+  - `templerun/js/powerups.js:38`（修复前）`templateMesh.setEnabled(false)` 禁用道具模板 → 道具实例不渲染。
+  - 对照证据：`character.js`/`chaser.js` 加载 GLB 后**不**禁用源网格，故角色/追逐者正常渲染（仅道路/金币/道具不可见），与「源网格被禁用 → 实例消失」一致。
+- **修复**：移除上述三处源/模板网格的 `setEnabled(false)`，保持源网格 enabled，使实例正常渲染（源网格位于 GLB 原点/与首块道路重叠，不构成可见伪影）。
+- **验证**：
+  - `node --check` 三文件 SYNTAX_OK。
+  - 合成探针 `templerun/probe-d42-source-visibility.mjs`：源网格 `setEnabled(false)`/`isVisible=false`/`visibility=0`/移出视野 时实例均不渲染（中心像素=背景色），仅源网格 enabled+可见时实例渲染（中心像素=白）→ 证实根因。
+  - 真实游戏探针 `templerun/probe-d42-verify-fix.mjs`（修复后代码，无运行时干预）：正常游玩距离 2/16/44/79 道路+金币均渲染（`docs/evidence-t41/20-fix-d0.png`~`23-fix-d3.png`），PageErrors=0。
+- **是否需重新部署**：**是**。代码变更影响线上 `https://edugame.nuwaos.cn/templerun/`，需 scp 重新部署后线上生效。

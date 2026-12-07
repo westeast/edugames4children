@@ -1248,3 +1248,15 @@ scp -r templerun root@nuwaos.cn:/home/wwwroot/edugame.nuwaos.cn/
 - **判定依据**（运行时探针）：新增 `templerun/probe-d30-instance-parenting.mjs`（Playwright + SwiftShader，游戏实际加载的 Babylon.js CDN 版本）：创建 `TransformNode` 父节点 + 子网格 + `createInstance` 实例，设 `inst.parent = parent`，移动父节点至 `(10,0,20)` 后，实例世界矩阵平移为 `(10,0,20)`，与父节点一致 → **Babylon.js InstancedMesh 实际支持 parenting，实例正确跟随父节点变换**。`PageErrors: 0`。
 - **结论**：D-30 为**误报**（注释错误，非代码缺陷）。`trackLoader.js` 不 parenting 实例是保守但正确的做法；`powerups.js`/`coins.js` 的 parenting 用法同样正确。两者均无功能缺陷，仅注释表述不准确。本轮未改 `powerups.js`/`coins.js`/`trackLoader.js`（无代码变更）。
 - **验证**：探针实测实例跟随父节点；`node --check` 无变更文件。
+
+## 一O、T-41 D-NEW 判定与处理（工作区，2026-12-07）— D-42 网格不渲染
+
+### C-41 D-42 道路/金币/道具网格在游玩时不可见（Bugfix/渲染）★D-NEW 判定为真实缺陷
+
+- **关联缺陷**：D-42（T-40 线上冒烟测试发现，regression.md 第 4 节建议编号 D-42）。
+- **判定**：**真实缺陷**（非误报/环境差异）。
+- **根因**：Babylon.js 中 InstancedMesh 的渲染挂在源网格绘制调用上，源网格被 `setEnabled(false)` 禁用时其实例不渲染。三处源/模板网格被禁用：`templerun/js/trackLoader.js:106`（道路）、`templerun/js/coins.js:25`（金币）、`templerun/js/powerups.js:38`（道具）。对照：`character.js`/`chaser.js` 不禁用源网格，故角色/追逐者正常渲染。
+- **修复**：移除上述三处源/模板网格的 `setEnabled(false)`，保持源网格 enabled 使实例渲染（源网格位于 GLB 原点/与首块道路重叠，不构成可见伪影）。
+- **验证**：`node --check` 三文件 SYNTAX_OK；合成探针 `templerun/probe-d42-source-visibility.mjs` 证实「源网格禁用/隐藏 → 实例不渲染，源网格 enabled+可见 → 实例渲染」；真实游戏探针 `templerun/probe-d42-verify-fix.mjs`（修复后代码）正常游玩距离 2/16/44/79 道路+金币均渲染（`docs/evidence-t41/20-fix-d0.png`~`23-fix-d3.png`），PageErrors=0。
+- **是否需重新部署**：**是**（代码变更影响线上，需 scp 后生效）。
+- **缺陷清单计数**：已修复 41 / 误报 1（D-30）/ 待修复 0（共 42 条 D-01~D-42）。

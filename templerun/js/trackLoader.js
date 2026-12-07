@@ -102,8 +102,10 @@ export async function loadTrackPieces(scene) {
             }
             meshGroups[baseName].push(mesh);
 
-            // Hide original meshes but keep them for instancing
-            mesh.setEnabled(false);
+            // FIX(D-42): Babylon.js renders InstancedMesh through the source mesh's draw call;
+            // setEnabled(false) on the source hid ALL instances (track/road invisible). Keep the
+            // source mesh enabled so instances render. It sits at the GLB origin, overlapping the
+            // first track piece, so it is not a visible artifact.
             mesh.isPickable = false;
         }
 

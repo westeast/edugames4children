@@ -22,7 +22,8 @@ export async function initCoins(sceneRef) {
         );
         if (result.meshes.length > 0) {
             coinTemplate = result.meshes[0];
-            coinTemplate.setEnabled(false);
+            // FIX(D-42): keep the template enabled so coin instances render (Babylon.js ties
+            // InstancedMesh rendering to the source mesh being enabled). See trackLoader.js.
             coinTemplate.isPickable = false;
             console.log('Coin model loaded:', result.meshes.length, 'meshes');
         }

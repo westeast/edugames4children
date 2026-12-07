@@ -35,7 +35,8 @@ export async function loadPowerupModels(sceneRef) {
             if (result.meshes.length > 0) {
                 // Store template mesh
                 const templateMesh = result.meshes[0];
-                templateMesh.setEnabled(false);
+                // FIX(D-42): keep the template enabled so power-up instances render (Babylon.js
+                // ties InstancedMesh rendering to the source mesh being enabled). See trackLoader.js.
                 templateMesh.isPickable = false;
 
                 powerupTemplates[type] = {
