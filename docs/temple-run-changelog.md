@@ -1260,3 +1260,11 @@ scp -r templerun root@nuwaos.cn:/home/wwwroot/edugame.nuwaos.cn/
 - **验证**：`node --check` 三文件 SYNTAX_OK；合成探针 `templerun/probe-d42-source-visibility.mjs` 证实「源网格禁用/隐藏 → 实例不渲染，源网格 enabled+可见 → 实例渲染」；真实游戏探针 `templerun/probe-d42-verify-fix.mjs`（修复后代码）正常游玩距离 2/16/44/79 道路+金币均渲染（`docs/evidence-t41/20-fix-d0.png`~`23-fix-d3.png`），PageErrors=0。
 - **是否需重新部署**：**是**（代码变更影响线上，需 scp 后生效）。
 - **缺陷清单计数**：已修复 41 / 误报 1（D-30）/ 待修复 0（共 42 条 D-01~D-42）。
+
+### C-42 D-42 修复重新部署与线上回归（2026-12-07）★部署完成
+
+- **提交**：`a0e9edc` fix(templerun): 修复 D-NEW/D-42 道路/金币/道具网格不渲染（已 push origin main）。
+- **部署**：`scp -r templerun root@nuwaos.cn:/home/wwwroot/edugame.nuwaos.cn/`；md5 比对三修复文件本地/远程一致（trackLoader.js=a2ea87b1…、coins.js=b2afef57…、powerups.js=8e72e82f…）。
+- **线上回归**：`templerun/smoke-live-t41.mjs` 9/9 通过，PageErrors=0、ConsoleErrors=0；道路连续性 maxStep=0.500（<1.0）。
+- **金币渲染客观验证**：`templerun/probe-d42-live-coin-pixels.mjs` A/B 像素对照（暂停冻结世界后同区域金色像素 coin-on=33 vs coin-off=20）→ 线上金币实例确实渲染。
+- **证据**：`docs/evidence-t41-live/`（16 张：冒烟 01~10、金币探针 coin-live-d0~d3、像素对照上下文、教育反馈）。
