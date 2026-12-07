@@ -1,0 +1,45 @@
+$ node templerun/capture-evidence.mjs   # http-server:8765 + Playwright headless Chromium (SwiftShader), 运行 9s
+phase=playing pieces=32 distance=42.3
+seams=31 maxGap=0.0000 nonzero(>0.01)=0 pageErrors=0
+
+# seam-gaps.json (每接缝世界空间间隙，修复后全为 0):
+{
+ "phase": "playing",
+ "distance": 42.3,
+ "pieceCount": 32,
+ "seams": [
+  {
+   "i": 0,
+   "aType": "straight_f",
+   "bType": "straight_organic_c",
+   "gap": 0
+  },
+  {
+   "i": 1,
+   "aType": "straight_organic_c",
+   "bType": "straight_f",
+   "gap": 0
+  },
+  {
+   "i": 2,
+   "aType": "straight_f",
+   "bType": "straight_organic_c",
+   "gap": 0
+  },
+  {
+   "i": 3,
+   "aType": "straight_organic_c",
+   "bType": "straight_organic_c",
+   "gap": 0
+  },
+  {
+   "i": 4,
+   "aType": "straight_organic_c",
+   "bType": "curve_b",
+   "gap": 0
+  },
+  {
+   "i": 5,
+   "aType": "curve_b",
+   "bType": "straight_organic_c",
+   "gap": 0

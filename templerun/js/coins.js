@@ -4,6 +4,7 @@ const B = window.BABYLON;
 
 import { TRACK, COLLISION, state } from './config.js';
 import { ObjectPool, randomInt } from './utils.js';
+import { getWorldPositionAt, getWorldHeadingAt } from './track.js';
 
 let scene = null;
 let coinPool = null;
@@ -83,17 +84,15 @@ function resetCoin(coin) {
 }
 
 // === Convert track-relative (dist, lane) to world position ===
+// FIX(D-14): Use path-aware getWorldPositionAt/getWorldHeadingAt instead of straight-line assumption.
 function trackToWorld(trackDist, lane, angle) {
-    // Forward direction for heading `angle` is (sin, cos) in (x, z).
-    // Lateral (lane) direction is perpendicular: (cos, -sin).
-    const dirX = Math.sin(angle);
-    const dirZ = Math.cos(angle);
-    const latX = Math.cos(angle);
-    const latZ = -Math.sin(angle);
+    const pos = getWorldPositionAt(trackDist);
+    const heading = getWorldHeadingAt(trackDist);
     const laneOffset = lane * TRACK.LANE_WIDTH;
+    // Lateral direction perpendicular to heading: (cos(heading), -sin(heading))
     return {
-        x: dirX * trackDist + latX * laneOffset,
-        z: dirZ * trackDist + latZ * laneOffset,
+        x: pos.x + Math.cos(heading) * laneOffset,
+        z: pos.z - Math.sin(heading) * laneOffset,
     };
 }
 
@@ -170,7 +169,7 @@ export function spawnCoinsForPiece(piece, sceneRef) {
 }
 
 // === Check Coin Collection ===
-export function checkCoinCollection(playerBounds, gameState) {
+export function checkCoinCollection(playerBounds, gameState, dt) {
     const collectRadius = gameState.magnetActive ? COLLISION.MAGNET_COLLECT_RADIUS : COLLISION.COIN_COLLECT_RADIUS;
     const magnetRadius = COLLISION.MAGNET_COLLECT_RADIUS * 1.5;
 
@@ -208,8 +207,9 @@ export function checkCoinCollection(playerBounds, gameState) {
         if (gameState.magnetActive && dist < magnetRadius && dist > 0.001) {
             const attractStrength = 5.0 * (1 - dist / magnetRadius);
             // Pull along-track distance and lane toward the player
-            coin._trackDist += (dDist / dist) * attractStrength * 0.016;
-            coin._lane += (dLane / dist) * attractStrength * 0.016 / TRACK.LANE_WIDTH;
+            // FIX(D-15): use dt instead of fixed 0.016 so magnet speed is frame-rate independent
+            coin._trackDist += (dDist / dist) * attractStrength * dt;
+            coin._lane += (dLane / dist) * attractStrength * dt / TRACK.LANE_WIDTH;
 
             // Update world position for rendering
             const world = trackToWorld(coin._trackDist, coin._lane, coin._pieceAngle);

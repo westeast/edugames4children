@@ -10,7 +10,6 @@ export const TRACK = {
     MIN_DIST_BETWEEN_TURNS: 60,     // Along-track units (pieces are 5-30 long)
     MAX_DIST_BETWEEN_TURNS: 150,
     MIN_DIST_BETWEEN_OBSTACLES: 30,
-    MAX_DIST_BETWEEN_OBSTACLES: 80,
     MIN_DIST_AFTER_TURN_FOR_OBSTACLE: 20,
     TURN_INPUT_WINDOW: 2.5,         // Seconds the player has to input a turn direction
     MAX_BACK_TO_BACK_OBSTACLES: 2,
@@ -78,7 +77,12 @@ export const CHASER = {
     CATCH_UP_SPEED: 8.0,            // Speed when catching up after stumble
     DRIFT_BACK_SPEED: 0.5,          // Speed of naturally drifting back
     STUMBLE_CATCH_UP: 10.0,         // Distance gained on stumble
-    GRAB_DISTANCE: 1.0,             // Distance at which chaser grabs player
+    // FIX(D-16): normal-play chase pressure. Without these the chaser only ever
+    // drifts back (INITIAL 30 -> MAX 50) and never crosses the visibility
+    // threshold, so the demon monkey is never seen during normal play.
+    MIN_DISTANCE: 8.0,              // Closest the chaser gets during normal play
+    PRESSURE_CYCLE: 12.0,           // Seconds between chaser lunges
+    PRESSURE_SPEED: 6.0,            // Closing speed of a lunge (m/s)
 };
 
 // === Score Constants ===
@@ -123,7 +127,7 @@ export const state = {
     targetLane: 0,
     playerX: 0,                     // Actual X position (lerped to lane)
     playerY: 0,                     // Y position (jump/slide)
-    playerZ: 0,                     // Z position (forward progress)
+    // FIX(D-28): removed redundant `playerZ` — state.distance is the single source of truth
     playerVelocityY: 0,             // Vertical velocity
     runSpeed: SPEED.DEFAULT_RUN_SPEED,
     jumpSpeed: SPEED.DEFAULT_JUMP_SPEED,
@@ -150,6 +154,7 @@ export const state = {
     // Scoring
     distance: 0,
     score: 0,
+    scoreBonus: 0,                 // FIX(D-19): persistent bonus score (education rewards etc.)
     coins: 0,
     coinCollectedFlag: false,       // Set true by coins.js when a coin is collected this frame
     highScore: parseInt(localStorage.getItem('templeRunHighScore') || '0'),
@@ -170,6 +175,7 @@ export const state = {
     // Chaser state
     chaserDistance: CHASER.INITIAL_DISTANCE,
     chaserCatchingUp: false,
+    chaserPressureTime: 0, // FIX(D-16): timer driving the normal-play lunge cycle
 
     // Input
     keys: {},
@@ -184,7 +190,6 @@ export const state = {
     nextPieceZ: 0,                  // Z position of next piece to generate (along-track distance)
     distanceSinceLastTurn: 0,
     distanceSinceLastObstacle: 0,
-    distanceSinceLastCoinRun: 0,
     distanceSinceLastPowerup: 0,
     _lastCoinRunDist: 0,            // Player distance at last coin run spawn (FIX: player-relative spawning)
     consecutiveObstacles: 0,

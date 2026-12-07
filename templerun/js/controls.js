@@ -2,6 +2,11 @@
 
 import { state, GAME_PHASE, SPEED } from './config.js';
 
+// FIX(D-18): injected by game.js so keyboard resume reuses the same resume path
+// as the mouse resume button. Avoids a circular import (controls.js <- game.js).
+let resumeFromPause = () => {};
+export function setResumeHandler(fn) { resumeFromPause = fn; }
+
 const SWIPE_MIN_DISTANCE = 30;    // Minimum pixels for a swipe
 const SWIPE_MAX_TIME = 300;       // Maximum ms for a swipe
 const TAP_MAX_DISTANCE = 10;      // Max pixels for a tap
@@ -26,6 +31,17 @@ function queueAction(action) {
 // === Keyboard Input ===
 export function setupKeyboardControls() {
     window.addEventListener('keydown', (e) => {
+        // FIX(D-18): allow Esc/P to resume from PAUSED. The PLAYING-only guard
+        // below blocked these keys while paused, so keyboard users could not
+        // unpause (only the mouse resume button worked).
+        if (state.gamePhase === GAME_PHASE.PAUSED && (e.code === 'Escape' || e.code === 'KeyP')) {
+            e.preventDefault();
+            state.keys[e.code] = false;
+            clearActions(); // drop any queued actions from before the pause
+            resumeFromPause();
+            return;
+        }
+
         if (state.gamePhase !== GAME_PHASE.PLAYING) return;
 
         state.keys[e.code] = true;

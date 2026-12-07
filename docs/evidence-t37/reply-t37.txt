@@ -1,0 +1,6 @@
+根因（一句话）：templerun/js/track.js 的 generateNextPiece 中，路径化分支的锚点推进（当前仓库 track.js:254-262）修复前写作 R(worldRotationY)·(-lastPt)——对 lastPt 取负且漏加 pieceRotRad——使锚点向反方向推进，导致每个接缝出现 2×len 间隙（实测直段 10.24、弯段 41.7）；同函数 fallback 分支（当前仓库 track.js:289-296）修复前固定 nextPiecePosition.z -= pieceLength、忽略 worldRotationY，转向后锚点回折（即 D-02 的 dZ=-30）。
+
+文件路径与行号（当前仓库工作区，已修复代码所在行）：
+- templerun/js/track.js:254-262 —— 路径化分支锚点推进（FIX(road continuity) 注释见 247-253）
+- templerun/js/track.js:289-296 —— fallback 分支锚点推进（FIX(D-02 road continuity) 注释见 271-274）
+- 修复前缺陷代码行号（git HEAD 提交版本 aa5ff3c）：track.js:248-259（路径化分支）、track.js:260-275（fallback 分支）

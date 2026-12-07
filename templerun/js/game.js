@@ -2,7 +2,7 @@
 
 import { state, GAME_PHASE } from './config.js';
 import { initEngine, updateCamera, render } from './engine.js';
-import { setupKeyboardControls, setupTouchControls, setupMobileOrientation, getNextAction, clearActions } from './controls.js';
+import { setupKeyboardControls, setupTouchControls, setupMobileOrientation, getNextAction, clearActions, setResumeHandler } from './controls.js';
 import { loadCharacter, updateCharacterPosition, playAnimation } from './character.js';
 import { updatePlayer, playerHit, resetPlayer } from './player.js';
 import { initTrack, updateTrack, resetTrack, getWorldPositionAt, getWorldHeadingAt } from './track.js';
@@ -11,7 +11,7 @@ import { initPowerups, updatePowerups, loadPowerupModels } from './powerups.js';
 import { loadChaser, updateChaser, chaserCatchUp } from './chaser.js';
 import { initUI, showScreen, showHUD, updateHUD, showGameOver, updateLoadingProgress, updateMenuStats } from './ui.js';
 import { playJump, playSlide, playCoinCollect, playPowerupCollect, playHit, playDeath, playTurn, playChaserGrowl, playShieldBreak, playBoostStart } from './audio.js';
-import { initEducation, updateEducation, toggleEducation } from './education.js';
+import { initEducation, updateEducation, toggleEducation, resetEducation, hideEducationOverlay } from './education.js';
 
 // === Game Initialization ===
 async function init() {
@@ -48,6 +48,8 @@ async function init() {
 
     // Setup controls
     setupKeyboardControls();
+    // FIX(D-18): keyboard Esc/P resume reuses the same resume path as the button
+    setResumeHandler(resumeGame);
     setupTouchControls();
     setupMobileOrientation();
     updateLoadingProgress(90);
@@ -94,17 +96,25 @@ function gameLoop(timestamp) {
                 state.invincibleTimer = Math.max(0, state.invincibleTimer - dt);
             }
 
-            // Update player movement
-            updatePlayer(dt, action);
-
             // === Turn mechanic: consume the input if it matches the pending turn ===
+            // FIX(D-29): consume pendingTurn BEFORE updatePlayer so a turn input does
+            // not also change lane. When the action is consumed as a turn, pass null to
+            // updatePlayer (turn input = turn only, no lane change).
+            let turnConsumed = false;
             if (state.pendingTurn && action === 'moveLeft' && state.pendingTurn.dir === -1) {
                 state.pendingTurn = null; // Turn succeeded
                 state.turnDirection = -1;
+                state.distanceSinceLastTurn = 0; // FIX(D-06): reset turn-frequency counter on successful turn
+                turnConsumed = true;
             } else if (state.pendingTurn && action === 'moveRight' && state.pendingTurn.dir === 1) {
                 state.pendingTurn = null; // Turn succeeded
                 state.turnDirection = 1;
+                state.distanceSinceLastTurn = 0; // FIX(D-06): reset turn-frequency counter on successful turn
+                turnConsumed = true;
             }
+
+            // Update player movement (turn input must not change lane — FIX D-29)
+            updatePlayer(dt, turnConsumed ? null : action);
 
             // Play sound effects based on action
             if (state.soundEnabled) {
@@ -134,9 +144,10 @@ function gameLoop(timestamp) {
             // Update educational content (FIX A19)
             updateEducation(dt);
 
-            // Get path-aware world position and heading at player's Z location
-            const worldPos = getWorldPositionAt(state.playerZ);
-            const trackHeading = getWorldHeadingAt(state.playerZ);
+            // Get path-aware world position and heading at player's along-track distance
+            // FIX(D-28): use state.distance (canonical) instead of removed state.playerZ
+            const worldPos = getWorldPositionAt(state.distance);
+            const trackHeading = getWorldHeadingAt(state.distance);
 
             // Update character position (world X from piece, Y from state, world Z from piece)
             updateCharacterPosition(
@@ -212,6 +223,7 @@ function handleCollision(collision) {
     const died = playerHit();
     if (died) {
         state.gamePhase = GAME_PHASE.GAMEOVER;
+        hideEducationOverlay(); // FIX(D-41): education question overlay (z-index:1000) must not cover the game-over screen (z-index:10)
         if (state.soundEnabled) playDeath();
 
         // Chaser catches up
@@ -224,11 +236,22 @@ function handleCollision(collision) {
     }
 }
 
+// === Resume from pause (FIX D-18: shared by keyboard Esc/P and resume button) ===
+function resumeGame() {
+    if (state.gamePhase !== GAME_PHASE.PAUSED) return;
+    state.gamePhase = GAME_PHASE.PLAYING;
+    showScreen(null);
+    showHUD(true);
+    clearActions(); // drop any queued actions from before the pause
+    state.lastTime = performance.now(); // Reset delta time
+}
+
 // === Start Game ===
 function startGame() {
     state.gamePhase = GAME_PHASE.PLAYING;
     resetPlayer();
     resetTrack();
+    resetEducation(); // FIX(D-20): reset question cadence on restart
     clearActions();
 
     showScreen(null);
@@ -277,10 +300,7 @@ function setupButtonHandlers() {
 
     // Resume
     document.getElementById('resumeButton')?.addEventListener('click', () => {
-        state.gamePhase = GAME_PHASE.PLAYING;
-        showScreen(null);
-        showHUD(true);
-        state.lastTime = performance.now(); // Reset delta time
+        resumeGame();
     });
 
     // Restart (from pause)

@@ -61,15 +61,8 @@ export function updatePlayer(dt, action) {
 
     // === CRITICAL: Check player position validity ===
     // Player must be on valid lane (-1, 0, 1) AND within track boundaries
-
-    // Check if player Y is too low (fell through gap or off cliff)
-    if (state.playerY < -5) {
-        console.log('💀 FELL OFF! Y:', state.playerY);
-        state.isDead = true;
-        state.movementState = 'death';
-        playAnimation('death', false);
-        return;
-    }
+    // FIX(D-24): removed dead `playerY < -5` fall check — jump physics below
+    // clamps playerY to GROUND_Y=0 on landing, so playerY >= 0 always holds.
 
     // Check if player moved too far from center (should never happen with lane system,
     // but this is safety check)
@@ -110,7 +103,8 @@ export function updatePlayer(dt, action) {
     // === Forward movement ===
     const speedMultiplier = state.boostActive ? SPEED.BOOST_MULTIPLIER : 1.0;
     const currentSpeed = state.runSpeed * speedMultiplier;
-    state.playerZ += currentSpeed * dt;
+    // FIX(D-28): removed redundant `state.playerZ += currentSpeed * dt` —
+    // state.distance (below) is the single source of truth for along-track progress.
 
     // === Check collision from track system ===
     // This is now handled by updateTrack() which returns collision info
@@ -130,7 +124,8 @@ export function updatePlayer(dt, action) {
 
     // === Update distance & score ===
     state.distance += currentSpeed * dt;
-    state.score = Math.floor(state.distance * 1.0 + state.coins * 50);
+    // FIX(D-19): score = distance + coins*50 + persistent bonus (education rewards)
+    state.score = Math.floor(state.distance * 1.0 + state.coins * 50 + state.scoreBonus);
     state.percentageOfMaxSpeed = state.runSpeed / SPEED.MAX_RUN_SPEED;
 
     // === Update difficulty ===
@@ -146,7 +141,7 @@ export function getPlayerBounds() {
     return {
         x: state.playerX,
         y: state.playerY,
-        z: state.playerZ,
+        z: state.distance, // FIX(D-28): use canonical along-track distance
         radius: COLLISION.PLAYER_RADIUS,
         height: height,
         isJumping: state.isJumping,
@@ -174,7 +169,7 @@ export function resetPlayer() {
     state.targetLane = 0;
     state.playerX = 0;
     state.playerY = TRACK.GROUND_Y;
-    state.playerZ = 0;
+    // FIX(D-28): removed `state.playerZ = 0` — state.distance is the single source of truth
     state.playerVelocityY = 0;
     state.isJumping = false;
     state.isSliding = false;
@@ -188,6 +183,7 @@ export function resetPlayer() {
     state.jumpSpeed = SPEED.DEFAULT_JUMP_SPEED;
     state.distance = 0;
     state.score = 0;
+    state.scoreBonus = 0; // FIX(D-19): reset persistent bonus score
     state.coins = 0;
     state.gameTime = 0;
     state.difficultyLevel = 1;
@@ -200,6 +196,7 @@ export function resetPlayer() {
     state.magnetTimer = 0;
     state.chaserDistance = 30;
     state.chaserCatchingUp = false;
+    state.chaserPressureTime = 0; // FIX(D-16): restart the chase-pressure cycle
     state.invincibleTimer = 0;
     state.pendingTurn = null;
     state.lastPassedPiece = null;
@@ -207,7 +204,6 @@ export function resetPlayer() {
     state.nextPieceZ = 0;
     state._accumulatedDist = 0;
     state._lastCoinRunDist = 0;
-    state.distanceSinceLastCoinRun = 0;
     state.consecutiveObstacles = 0;
 
     playAnimation('run', true);

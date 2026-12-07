@@ -1,0 +1,58 @@
+ 240          // Position and rotate each instance directly at world coordinates
+ 241          const pieceRotRad = data.rot * Math.PI / 180;
+ 242          for (const inst of instances) {
+ 243              inst.position.set(state.nextPiecePosition.x, 0, state.nextPiecePosition.z);
+ 244              inst.rotation.y = state.worldRotationY + pieceRotRad;
+ 245          }
+ 246  
+ 247          // Update anchor for next piece: world-space position of this piece's path END.
+ 248          // FIX(road continuity): the instance is rotated by thetaInst = worldRotationY + pieceRotRad,
+ 249          // so the local path end lastPt maps to nextPiecePosition + R(thetaInst)*lastPt
+ 250          // (Babylon row-vector convention: x' = x*cos+z*sin, z' = -x*sin+z*cos).
+ 251          // Previously this used -lastPt and worldRotationY (missing pieceRotRad), advancing the
+ 252          // anchor in the wrong direction/magnitude -> a gap of 2*len at every seam (probe measured
+ 253          // 10.24 for straights, 41.7 for curves). Now adjacent pieces meet exactly (gap=0).
+ 254          const lastPt = data.pts[data.pts.length - 1];
+ 255          const thetaInst = state.worldRotationY + pieceRotRad;
+ 256          const cosT = Math.cos(thetaInst);
+ 257          const sinT = Math.sin(thetaInst);
+ 258          state.nextPiecePosition = new B.Vector3(
+ 259              state.nextPiecePosition.x + (lastPt[0] * cosT + lastPt[1] * sinT),
+ 260              0,
+ 261              state.nextPiecePosition.z + (-lastPt[0] * sinT + lastPt[1] * cosT)
+ 262          );
+ 263  
+ 264          // Update cumulative rotation (convert degrees to radians)
+ 265          state.worldRotationY += data.rot * Math.PI / 180;
+ 266          state.trackAngle = state.worldRotationY; // Keep alias in sync for existing code
+ 267      } else {
+ 268          // Fallback for pieces without path data (e.g. jump_over_b_saw is in the GLB and
+ 269          // selectable, but missing from TRACK_PIECE_DATA). Treat as a straight segment of
+ 270          // pieceLength along the CURRENT heading.
+ 271          // FIX(D-02 road continuity): previously advanced a fixed world -Z
+ 272          // (nextPiecePosition.z -= pieceLength), ignoring state.worldRotationY, so after any
+ 273          // turn the anchor jumped backward (probe measured dZ=-30) and the road broke. Now it
+ 274          // advances along the heading, consistent with the path-based branch above.
+ 275          pieceLength = PIECE_LENGTHS[pieceType] || PIECE_LENGTHS.default;
+ 276  
+ 277          if (!state.nextPiecePosition) {
+ 278              state.nextPiecePosition = new B.Vector3(0, 0, 0);
+ 279          }
+ 280  
+ 281          // Place instance at the current anchor (path start), rotated by current heading.
+ 282          for (const inst of instances) {
+ 283              inst.position.set(state.nextPiecePosition.x, 0, state.nextPiecePosition.z);
+ 284              inst.rotation.y = state.worldRotationY;
+ 285          }
+ 286  
+ 287          // Advance anchor to the path end: local (0, -pieceLength) rotated by worldRotationY
+ 288          // => world offset (-pieceLength*sin, -pieceLength*cos).
+ 289          const theta = state.worldRotationY;
+ 290          const cosT = Math.cos(theta);
+ 291          const sinT = Math.sin(theta);
+ 292          state.nextPiecePosition = new B.Vector3(
+ 293              state.nextPiecePosition.x - pieceLength * sinT,
+ 294              0,
+ 295              state.nextPiecePosition.z - pieceLength * cosT
+ 296          );
+ 297      }

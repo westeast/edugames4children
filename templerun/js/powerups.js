@@ -5,6 +5,7 @@ const B = window.BABYLON;
 import { TRACK, POWERUP, POWERUP_TYPE, state } from './config.js';
 import { ObjectPool, weightedRandom } from './utils.js';
 import { playPowerupCollect } from './audio.js';
+import { getWorldPositionAt, getWorldHeadingAt } from './track.js';
 
 let scene = null;
 let powerupPool = null;
@@ -91,6 +92,7 @@ function createPowerupFallback() {
     mesh.position.y = 1.0;
 
     root._mesh = mesh;
+    root._fallbackMesh = mesh; // FIX(D-17): persistent reference; toggled by GLB availability
     root._type = null;
     root._trackDist = 0;   // along-track distance (FIX A7/A8)
     root._lane = 0;        // lane offset
@@ -128,15 +130,15 @@ export function initPowerups(sceneRef) {
 }
 
 // === Convert track-relative (dist, lane) to world position ===
+// FIX(D-14): Use path-aware getWorldPositionAt/getWorldHeadingAt instead of straight-line assumption.
 function trackToWorld(trackDist, lane, angle) {
-    const dirX = Math.sin(angle);
-    const dirZ = Math.cos(angle);
-    const latX = Math.cos(angle);
-    const latZ = -Math.sin(angle);
+    const pos = getWorldPositionAt(trackDist);
+    const heading = getWorldHeadingAt(trackDist);
     const laneOffset = lane * TRACK.LANE_WIDTH;
+    // Lateral direction perpendicular to heading: (cos(heading), -sin(heading))
     return {
-        x: dirX * trackDist + latX * laneOffset,
-        z: dirZ * trackDist + latZ * laneOffset,
+        x: pos.x + Math.cos(heading) * laneOffset,
+        z: pos.z - Math.sin(heading) * laneOffset,
     };
 }
 
@@ -190,6 +192,9 @@ export function spawnPowerupForPiece(piece, sceneRef) {
     // Use GLB model if available
     if (powerupTemplates[type] && powerupTemplates[type].meshes) {
         pu._mesh = null; // Clear fallback mesh
+        // FIX(D-17): hide the persistent fallback polyhedron when GLB is used,
+        // otherwise it renders overlapping the GLB instances.
+        if (pu._fallbackMesh) pu._fallbackMesh.setEnabled(false);
 
         pu._instances = [];
         for (const templateMesh of powerupTemplates[type].meshes) {
@@ -206,7 +211,10 @@ export function spawnPowerupForPiece(piece, sceneRef) {
             mesh.isPickable = false;
             mesh.position.y = 1.0;
             pu._mesh = mesh;
+            pu._fallbackMesh = mesh; // FIX(D-17): keep persistent reference
         }
+        // FIX(D-17): re-show fallback mesh when GLB is unavailable
+        if (pu._fallbackMesh) pu._fallbackMesh.setEnabled(true);
         if (pu._mesh && powerupMaterials[type]) {
             pu._mesh.material = powerupMaterials[type];
         }

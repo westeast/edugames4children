@@ -3,14 +3,13 @@
 const B = window.BABYLON;
 
 import { state, TRACK } from './config.js';
-import { ObjectPool, weightedRandom } from './utils.js';
+import { weightedRandom } from './utils.js';
 import { loadTrackPieces, createTrackPieceInstance, TRACK_PIECES, hasPiece } from './trackLoader.js';
 import { spawnCoinsForPiece, removeCoinsBehind, checkCoinCollection } from './coins.js';
 import { spawnPowerupForPiece, removePowerupsBehind, checkPowerupCollection } from './powerups.js';
 import { TRACK_PIECE_DATA } from './trackData.js';
 
 let scene = null;
-let trackPiecePool = null;
 let trackPiecesLoaded = false;
 
 // Piece selection weights based on difficulty
@@ -22,6 +21,12 @@ const PIECE_WEIGHTS = {
         jump: 2,
         slide: 1,
         hill: 1,
+        bridge: 1,
+        ledge: 0,
+        zipline: 0,
+        stairs: 0,
+        junction: 0,
+        special: 0,
     },
     medium: {
         straight: 8,
@@ -32,6 +37,11 @@ const PIECE_WEIGHTS = {
         hill: 2,
         gap: 1,
         bridge: 1,
+        ledge: 1,
+        zipline: 0,
+        stairs: 1,
+        junction: 0,
+        special: 1,
     },
     hard: {
         straight: 6,
@@ -44,6 +54,9 @@ const PIECE_WEIGHTS = {
         bridge: 2,
         ledge: 1,
         zipline: 1,
+        stairs: 2,
+        junction: 1,
+        special: 1,
     }
 };
 
@@ -72,6 +85,10 @@ let cacheAngles = [];        // piece heading (radians)
 let cacheWorldX = [];        // piece world X
 let cacheWorldZ = [];        // piece world Z
 let cacheLastIdx = -1;       // last found index (player moves forward monotonically)
+
+// FIX(D-26): module-level reusable Vector3 to avoid per-frame allocation in getWorldPositionAt.
+// Callers must consume the value immediately (read .x/.y/.z) before the next call.
+let _worldPosScratch = null;
 
 function invalidateCache() {
     cacheDirty = true;
@@ -106,13 +123,6 @@ export async function initTrack(sceneRef) {
     trackPiecesLoaded = true;
     console.log('Track system initialized with', Object.keys(loadedPieces).length, 'real pieces');
 
-    // Create pool for track piece instances
-    trackPiecePool = new ObjectPool(
-        () => createProceduralFallback(scene), // Fallback if needed
-        (piece) => resetPiece(piece),
-        TRACK.VISIBLE_PIECES_AHEAD + TRACK.VISIBLE_PIECES_BEHIND + 5
-    );
-
     // Initialize track state
     state.nextPieceZ = 0;
     state._accumulatedDist = 0;
@@ -120,7 +130,6 @@ export async function initTrack(sceneRef) {
     state.worldRotationY = 0;
     state.distanceSinceLastTurn = 0;
     state.distanceSinceLastObstacle = 0;
-    state.distanceSinceLastCoinRun = 0;
     state.distanceSinceLastPowerup = 0;
 
     // Generate initial pieces
@@ -193,6 +202,26 @@ function selectPieceType() {
     // Add hill pieces
     addCategory(TRACK_PIECES.HILL, weights.hill || 0);
 
+    // FIX(D-10): bridge/ledge/zipline/stairs/junction/special pieces exist in base_pack.glb
+    // and are listed in TRACK_PIECES (trackLoader.js:17-26), but selectPieceType never
+    // addCategory'd them, so PIECE_WEIGHTS' bridge/ledge/zipline entries were dead config.
+    // Each category is gated by its weight (0 = never selected) and by hasPiece(), so a
+    // missing GLB mesh simply drops out. Pieces without TRACK_PIECE_DATA path data fall
+    // through generateNextPiece()'s heading-aware fallback branch (track.js:302-332) and
+    // are treated as straight segments, so road continuity is preserved.
+    addCategory(TRACK_PIECES.BRIDGE, weights.bridge || 0);
+    addCategory(TRACK_PIECES.STAIRS, weights.stairs || 0);
+    addCategory(TRACK_PIECES.ZIPLINE, weights.zipline || 0);
+    addCategory(TRACK_PIECES.JUNCTION, weights.junction || 0);
+    addCategory(TRACK_PIECES.SPECIAL, weights.special || 0);
+    // Ledge pieces form a start/middle/end sequence; only enable them as a group when the
+    // difficulty weight is > 0 (easy keeps ledge: 0 so the sequence never appears there).
+    if ((weights.ledge || 0) > 0) {
+        addCategory(TRACK_PIECES.LEDGE_START, weights.ledge);
+        addCategory(TRACK_PIECES.LEDGE_MIDDLE, weights.ledge);
+        addCategory(TRACK_PIECES.LEDGE_END, weights.ledge);
+    }
+
     // Select weighted random
     if (available.length === 0) {
         return 'straight_a'; // Safe fallback
@@ -238,40 +267,62 @@ function generateNextPiece() {
         pieceLength = data.len;
 
         // Position and rotate each instance directly at world coordinates
+        const pieceRotRad = data.rot * Math.PI / 180;
         for (const inst of instances) {
             inst.position.set(state.nextPiecePosition.x, 0, state.nextPiecePosition.z);
-            const pieceRotRad = data.rot * Math.PI / 180;
             inst.rotation.y = state.worldRotationY + pieceRotRad;
         }
 
-        // Update anchor for next piece: last point of this piece's path, rotated by cumulative rotation
+        // Update anchor for next piece: world-space position of this piece's path END.
+        // FIX(road continuity): the instance is rotated by thetaInst = worldRotationY + pieceRotRad,
+        // so the local path end lastPt maps to nextPiecePosition + R(thetaInst)*lastPt
+        // (Babylon row-vector convention: x' = x*cos+z*sin, z' = -x*sin+z*cos).
+        // Previously this used -lastPt and worldRotationY (missing pieceRotRad), advancing the
+        // anchor in the wrong direction/magnitude -> a gap of 2*len at every seam (probe measured
+        // 10.24 for straights, 41.7 for curves). Now adjacent pieces meet exactly (gap=0).
         const lastPt = data.pts[data.pts.length - 1];
-        const cosR = Math.cos(state.worldRotationY);
-        const sinR = Math.sin(state.worldRotationY);
+        const thetaInst = state.worldRotationY + pieceRotRad;
+        const cosT = Math.cos(thetaInst);
+        const sinT = Math.sin(thetaInst);
         state.nextPiecePosition = new B.Vector3(
-            state.nextPiecePosition.x + cosR * (-lastPt[0]) + sinR * (-lastPt[1]),
+            state.nextPiecePosition.x + (lastPt[0] * cosT + lastPt[1] * sinT),
             0,
-            state.nextPiecePosition.z - sinR * (-lastPt[0]) + cosR * (-lastPt[1])
+            state.nextPiecePosition.z + (-lastPt[0] * sinT + lastPt[1] * cosT)
         );
 
         // Update cumulative rotation (convert degrees to radians)
         state.worldRotationY += data.rot * Math.PI / 180;
         state.trackAngle = state.worldRotationY; // Keep alias in sync for existing code
     } else {
-        // Fallback for pieces without path data
+        // Fallback for pieces without path data (e.g. jump_over_b_saw is in the GLB and
+        // selectable, but missing from TRACK_PIECE_DATA). Treat as a straight segment of
+        // pieceLength along the CURRENT heading.
+        // FIX(D-02 road continuity): previously advanced a fixed world -Z
+        // (nextPiecePosition.z -= pieceLength), ignoring state.worldRotationY, so after any
+        // turn the anchor jumped backward (probe measured dZ=-30) and the road broke. Now it
+        // advances along the heading, consistent with the path-based branch above.
         pieceLength = PIECE_LENGTHS[pieceType] || PIECE_LENGTHS.default;
 
         if (!state.nextPiecePosition) {
-            state.nextPiecePosition = new B.Vector3(0, 0, -pieceLength);
-        } else {
-            state.nextPiecePosition.z -= pieceLength;
+            state.nextPiecePosition = new B.Vector3(0, 0, 0);
         }
 
-        // Position and rotate fallback instances too
+        // Place instance at the current anchor (path start), rotated by current heading.
         for (const inst of instances) {
-            inst.position.set(state.nextPiecePosition.x, 0, state.nextPiecePosition.z + pieceLength);
+            inst.position.set(state.nextPiecePosition.x, 0, state.nextPiecePosition.z);
             inst.rotation.y = state.worldRotationY;
         }
+
+        // Advance anchor to the path end: local (0, -pieceLength) rotated by worldRotationY
+        // => world offset (-pieceLength*sin, -pieceLength*cos).
+        const theta = state.worldRotationY;
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        state.nextPiecePosition = new B.Vector3(
+            state.nextPiecePosition.x - pieceLength * sinT,
+            0,
+            state.nextPiecePosition.z - pieceLength * cosT
+        );
     }
 
     // Store metadata for collision detection and recycling
@@ -297,7 +348,6 @@ function generateNextPiece() {
     const traveledDist = data ? data.len : pieceLength;
     state.distanceSinceLastTurn += traveledDist;
     state.distanceSinceLastObstacle += traveledDist;
-    state.distanceSinceLastCoinRun += traveledDist;
     state.distanceSinceLastPowerup += traveledDist;
 
     // Spawn coins and powerups
@@ -351,14 +401,14 @@ export function updateTrack(dt) {
     const playerBounds = {
         x: state.playerX,
         y: state.playerY,
-        z: state.playerZ,
+        z: state.distance, // FIX(D-28): use canonical along-track distance
         radius: 0.4,
         height: state.isSliding ? 0.6 : 1.8,
         isJumping: state.isJumping,
         isSliding: state.isSliding,
     };
 
-    checkCoinCollection(playerBounds, state);
+    checkCoinCollection(playerBounds, state, dt);
     checkPowerupCollection(playerBounds, state);
 
     // Obstacle collision: position-based check against the piece the player is on
@@ -479,13 +529,6 @@ function createProceduralFallback(scene) {
 }
 
 /**
- * Reset piece
- */
-function resetPiece(piece) {
-    piece.setEnabled(false);
-}
-
-/**
  * Reset entire track
  */
 export function resetTrack() {
@@ -512,7 +555,6 @@ export function resetTrack() {
 
     state.distanceSinceLastTurn = 0;
     state.distanceSinceLastObstacle = 0;
-    state.distanceSinceLastCoinRun = 0;
     state.distanceSinceLastPowerup = 0;
     state.pendingTurn = null;
     state.lastPassedPiece = null;
@@ -530,10 +572,15 @@ export function areTrackPiecesLoaded() { return trackPiecesLoaded; }
  * Get world position at a given accumulated distance along the track.
  * Used by engine.js (camera) and chaser.js for coordinate conversion.
  * FIX(A12): cached lookup, no per-frame allocation in the common case.
+ * FIX(D-26): reuse a module-level scratch Vector3 instead of allocating a new one per call.
  */
 export function getWorldPositionAt(dist) {
     if (cacheDirty) rebuildCache();
-    if (cachePieces.length === 0) return new B.Vector3(0, 0, 0);
+    if (cachePieces.length === 0) {
+        if (!_worldPosScratch) _worldPosScratch = new B.Vector3(0, 0, 0);
+        _worldPosScratch.set(0, 0, 0);
+        return _worldPosScratch;
+    }
 
     let idx = -1;
     if (cacheLastIdx >= 0 && cacheLastIdx < cachePieces.length &&
@@ -553,15 +600,65 @@ export function getWorldPositionAt(dist) {
     const pLen = cacheEnds[idx] - cacheStarts[idx];
     const t = pLen > 0 ? (dist - cacheStarts[idx]) / pLen : 0;
 
-    // Interpolate toward the next piece's world position for smooth corners
+    // FIX(D-07): interpolate along the piece's ACTUAL path polyline (TRACK_PIECE_DATA pts),
+    // not a straight line between piece start points. Previously the player/camera cut the
+    // inner corner of L-shaped turn pieces (e.g. turn_left_a pts [[0,0],[0,-5.12],[5.12,-5.12]]
+    // was traversed as a diagonal chord, skipping the corner). Now the local polyline point at
+    // normalized arc-length t is rotated by the piece's instance angle theta=cacheAngles[idx]
+    // (Babylon row-vector convention: x'=x*cos+z*sin, z'=-x*sin+z*cos) and offset by the piece
+    // world origin. Pieces without path data fall back to the old straight-line interpolation.
+    const data = TRACK_PIECE_DATA[cacheTypes[idx]];
+    if (data && data.pts && data.pts.length >= 2) {
+        const pts = data.pts;
+        // Cumulative arc length of the local polyline
+        let totalLen = 0;
+        const segLens = [];
+        for (let i = 0; i < pts.length - 1; i++) {
+            const dx = pts[i + 1][0] - pts[i][0];
+            const dz = pts[i + 1][1] - pts[i][1];
+            const segLen = Math.sqrt(dx * dx + dz * dz);
+            segLens.push(segLen);
+            totalLen += segLen;
+        }
+        const target = Math.max(0, Math.min(1, t)) * totalLen;
+        // Walk the polyline to find the segment containing `target`
+        let acc = 0;
+        let lx = pts[0][0], lz = pts[0][1];
+        for (let i = 0; i < segLens.length; i++) {
+            if (acc + segLens[i] >= target || i === segLens.length - 1) {
+                const segT = segLens[i] > 0 ? (target - acc) / segLens[i] : 0;
+                lx = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * segT;
+                lz = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * segT;
+                break;
+            }
+            acc += segLens[i];
+        }
+        // Rotate local point by the piece's instance angle and offset to world
+        const theta = cacheAngles[idx];
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        if (!_worldPosScratch) _worldPosScratch = new B.Vector3(0, 0, 0);
+        _worldPosScratch.set(
+            cacheWorldX[idx] + (lx * cosT + lz * sinT),
+            0,
+            cacheWorldZ[idx] + (-lx * sinT + lz * cosT)
+        );
+        return _worldPosScratch;
+    }
+
+    // Fallback: no path data for this piece type — straight-line interpolation
     if (idx + 1 < cachePieces.length) {
-        return new B.Vector3(
+        if (!_worldPosScratch) _worldPosScratch = new B.Vector3(0, 0, 0);
+        _worldPosScratch.set(
             cacheWorldX[idx] + (cacheWorldX[idx + 1] - cacheWorldX[idx]) * t,
             0,
             cacheWorldZ[idx] + (cacheWorldZ[idx + 1] - cacheWorldZ[idx]) * t
         );
+        return _worldPosScratch;
     }
-    return new B.Vector3(cacheWorldX[idx], 0, cacheWorldZ[idx]);
+    if (!_worldPosScratch) _worldPosScratch = new B.Vector3(0, 0, 0);
+    _worldPosScratch.set(cacheWorldX[idx], 0, cacheWorldZ[idx]);
+    return _worldPosScratch;
 }
 
 /**

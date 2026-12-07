@@ -171,7 +171,7 @@ function handleAnswer(selectedIndex) {
     if (isCorrect) {
         questionsCorrect++;
         state.coins += 2; // Bonus coins for correct answer
-        state.score += 100; // Bonus score
+        state.scoreBonus += 100; // FIX(D-19): persistent bonus score (survives player.js recalc)
 
         if (feedbackEl) {
             feedbackEl.textContent = '✓ 正确！+2 🪙';
@@ -241,6 +241,35 @@ export function getEducationStats() {
         correct: questionsCorrect,
         accuracy: questionsAnswered > 0 ? (questionsCorrect / questionsAnswered * 100).toFixed(1) : 0
     };
+}
+
+// === Reset Education State (FIX D-20: called on restart so question cadence resets) ===
+export function resetEducation() {
+    lastQuestionDistance = 0;
+    currentQuestion = null;
+    questionTimer = 0;
+    questionsAnswered = 0;
+    questionsCorrect = 0;
+    // Hide any visible question UI from the previous run
+    const questionEl = document.getElementById('educationQuestion');
+    const optionsEl = document.getElementById('educationOptions');
+    const feedbackEl = document.getElementById('educationFeedback');
+    if (questionEl) questionEl.style.display = 'none';
+    if (optionsEl) optionsEl.style.display = 'none';
+    if (feedbackEl) feedbackEl.style.display = 'none';
+}
+
+// === Hide Education Overlay (FIX D-41: called on death so the question overlay
+// (z-index:1000) doesn't stay on top of the game-over screen (z-index:10)) ===
+export function hideEducationOverlay() {
+    currentQuestion = null;
+    questionTimer = 0;
+    const questionEl = document.getElementById('educationQuestion');
+    const optionsEl = document.getElementById('educationOptions');
+    const feedbackEl = document.getElementById('educationFeedback');
+    if (questionEl) questionEl.style.display = 'none';
+    if (optionsEl) optionsEl.style.display = 'none';
+    if (feedbackEl) feedbackEl.style.display = 'none';
 }
 
 // === Toggle Education Mode ===

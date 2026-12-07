@@ -127,9 +127,26 @@ export function updateChaser(dt) {
             state.chaserCatchingUp = false;
         }
     } else {
-        // Chaser slowly drifts back
-        state.chaserDistance += CHASER.DRIFT_BACK_SPEED * dt;
-        state.chaserDistance = Math.min(state.chaserDistance, CHASER.MAX_DISTANCE);
+        // FIX(D-16): normal-play chase pressure.
+        // Before this fix the only non-death branch was a monotonic drift back to
+        // CHASER.MAX_DISTANCE (50), so chaserDistance never dropped below the
+        // visibility threshold and the demon monkey was never seen while playing.
+        // Now the chaser lunges toward the player once per PRESSURE_CYCLE, closing
+        // to MIN_DISTANCE, then drifts back — so the threat is periodically visible.
+        state.chaserPressureTime += dt;
+        const phase = state.chaserPressureTime % CHASER.PRESSURE_CYCLE;
+        const closing = phase < CHASER.PRESSURE_CYCLE / 2;
+        if (closing) {
+            state.chaserDistance -= CHASER.PRESSURE_SPEED * dt;
+            if (state.chaserDistance < CHASER.MIN_DISTANCE) {
+                state.chaserDistance = CHASER.MIN_DISTANCE;
+            }
+        } else {
+            state.chaserDistance += CHASER.DRIFT_BACK_SPEED * dt;
+            if (state.chaserDistance > CHASER.MAX_DISTANCE) {
+                state.chaserDistance = CHASER.MAX_DISTANCE;
+            }
+        }
     }
 
     updateChaserPosition();
@@ -140,8 +157,9 @@ function updateChaserPosition() {
     if (!chaserRoot) return;
 
     // Get world position at player's location, then offset by chaser distance
-    const playerWorld = getWorldPositionAt(state.playerZ);
-    const heading = getWorldHeadingAt(state.playerZ);
+    // FIX(D-28): use state.distance (canonical) instead of removed state.playerZ
+    const playerWorld = getWorldPositionAt(state.distance);
+    const heading = getWorldHeadingAt(state.distance);
 
     // Chaser is behind the player along the track direction
     const behindZ = state.chaserDistance;
@@ -157,7 +175,9 @@ function updateChaserPosition() {
 
     // FIX A9: visibility based on distance, not "always on while playing".
     // The chaser is a threat cue — show it when it is close enough to matter.
-    const isClose = state.chaserDistance < 25;
+    // FIX(D-16): threshold now derives from CHASER.MIN_DISTANCE (8) instead of a
+    // hardcoded 25 that normal play could never reach.
+    const isClose = state.chaserDistance < CHASER.MIN_DISTANCE + 4;
     chaserRoot.setEnabled(isClose);
 }
 

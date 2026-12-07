@@ -15,6 +15,9 @@ let shadowGenerator = null;
 let cameraTarget = { x: 0, y: 0, z: 0 };
 let cameraPosition = { x: 0, y: 3.5, z: -8 };
 
+// FIX(D-26): module-level scratch Vector3 for camera.setTarget to avoid per-frame allocation.
+let _cameraTargetScratch = null;
+
 // === Initialize Engine & Scene ===
 export function initEngine() {
     const canvas = document.createElement('canvas');
@@ -28,9 +31,9 @@ export function initEngine() {
         antialias: true,
     });
 
-    // Set pixel ratio via engine property
-    // FIX(A13): _hardwareScalingLevel should be dpr (not 1/dpr) for high-DPI displays
-    engine._hardwareScalingLevel = Math.min(window.devicePixelRatio, 2);
+    // Set pixel ratio via public API (FIX D-27: was private _hardwareScalingLevel)
+    // FIX(A13): hardwareScalingLevel should be dpr (not 1/dpr) for high-DPI displays
+    engine.setHardwareScalingLevel(Math.min(window.devicePixelRatio, 2));
 
     scene = new B.Scene(engine);
     scene.clearColor = new B.Color4(0.3, 0.15, 0.05, 1); // Warm dark sky
@@ -202,7 +205,10 @@ export function updateCamera(playerX, playerY, playerZ, trackAngle, dt) {
     const lookZ = playerZ + dirZ * CAMERA.LOOK_AHEAD;
 
     camera.position.set(cameraPosition.x, cameraPosition.y, cameraPosition.z);
-    camera.setTarget(new B.Vector3(lookX, lookY, lookZ));
+    // FIX(D-26): reuse scratch Vector3 instead of allocating per frame
+    if (!_cameraTargetScratch) _cameraTargetScratch = new B.Vector3(0, 0, 0);
+    _cameraTargetScratch.set(lookX, lookY, lookZ);
+    camera.setTarget(_cameraTargetScratch);
 }
 
 // === Render ===

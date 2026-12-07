@@ -1,0 +1,53 @@
+{
+ "shots": [
+  {
+   "t": 4000,
+   "phase": "playing",
+   "distance": 13.3,
+   "playerX": 0,
+   "playerY": 0,
+   "playerZ": 13.3,
+   "pieces": 24,
+   "cam": {
+    "x": -3.9,
+    "y": 3.5,
+    "z": -20
+   },
+   "enabledTrackMeshes": 21,
+   "path": "C:/Users/admin/git/edugames4children/docs/evidence-t37/gameplay-t4s.png"
+  },
+  {
+   "t": 8000,
+   "phase": "playing",
+   "distance": 40.5,
+   "playerX": 0,
+   "playerY": 0,
+   "playerZ": 40.5,
+   "pieces": 25,
+   "cam": {
+    "x": -2.8,
+    "y": 3.5,
+    "z": -46.7
+   },
+   "enabledTrackMeshes": 21,
+   "path": "C:/Users/admin/git/edugames4children/docs/evidence-t37/gameplay-t8s.png"
+  },
+  {
+   "t": 12000,
+   "phase": "playing",
+   "distance": 66.6,
+   "playerX": 0,
+   "playerY": 0,
+   "playerZ": 66.6,
+   "pieces": 27,
+   "cam": {
+    "x": -7.7,
+    "y": 3.5,
+    "z": -72.2
+   },
+   "enabledTrackMeshes": 21,
+   "path": "C:/Users/admin/git/edugames4children/docs/evidence-t37/gameplay-t12s.png"
+  }
+ ],
+ "pageErrors": 0
+}
