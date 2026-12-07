@@ -86,3 +86,16 @@
 
 - **逻辑修复部分：就绪**（9/9 回归通过、0 PageErrors、语法全过）。
 - **部署建议**：鉴于 3.4 的视觉缺陷在 HEAD 即存在且影响线上观感，建议用户先判定 D-NEW 是否纳入本轮修复，再放行 commit/push/scp。
+## 6. 阶段 2：线上冒烟测试（2026-12-07，commit `049a4dc` 部署后）
+
+- **部署目标**：`root@nuwaos.cn:/home/wwwroot/edugame.nuwaos.cn/templerun/`（scp -r，EXIT=0）
+- **线上地址**：`https://edugame.nuwaos.cn/templerun/index.html`
+- **代码一致性**：线上 `game.js/player.js/track.js/chaser.js/config.js` 与本地 md5 逐一比对 **SAME**（部署生效确认）。
+- **冒烟脚本**：`templerun/smoke-live-t40.mjs`（Playwright + SwiftShader，1280×720）
+- **结果**：**9/9 通过，PageErrors=0，ConsoleErrors=0**
+  - 开局（menu→playing）✅；主动游玩距离 0.1→129.3 ✅；暂停冻结距离 ✅；恢复续跑 ✅
+  - 死亡→gameover ✅（注：线上 SwiftShader 下 FPS 较低，`game.js:82` dt 钳制 0.05 使游戏内时间慢于墙钟，死亡等待需 ~30-60s 墙钟，脚本已用分段等待适配）
+  - 重启重置距离 ✅（coins 26→0）；教育答题「3 + 5 = ?」4 选项、反馈可见 ✅
+  - 道路连续性 maxStep=0.500 < 1.0 ✅
+- **截图**：`docs/evidence-t40-live/01-menu.png` ~ `10-final.png`
+- **视觉缺陷复现**：`02-running-a.png` 等确认第 4 节 D-NEW（建议 D-42）在线上同样存在（道路/金币/道具网格不可见，仅角色渲染）。该缺陷 HEAD 即存在、非本轮引入，逻辑层不受影响；是否修复待用户另行判定。
