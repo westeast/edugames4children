@@ -1,0 +1,8 @@
+真实根因结论（一句话）：当前 trackLoader.js:161-189 创建道路实例时未施加原版对每块道路几何的 axisScaling=(-1,1,-1) X/Z 镜像（old/bundle.js:64204/64212），GLB 几何相对路径数据坐标系反向延伸，导致每个接缝处几何错位/间隙——玩家看到道路不连续。
+
+之前修复未生效的原因：T-37/D-02 修复的是锚点数学（track.js:283-291 锚点推进，探针实测 30/30 接缝 gap=0），D-42 修复的是实例可见性（源网格被 setEnabled(false)）。这些修复已提交并部署（commit 4816a13，md5 本地/远程一致，线上冒烟 9/9），即「已部署」；但它们均未触及镜像缺失这一层——锚点链在数学上连续，几何却因未镜像而反向，玩家仍看到不连续。属「根因判断不完整（漏了镜像层）」，非未部署。
+
+旧修复失效判断的支撑证据：
+- 部署状态：git log 4816a13（test(templerun): D-42 修复重新部署后线上回归 9/9 通过）；git status 工作区对 templerun/ 无未提交改动。
+- 改动位置对比：旧修复改 templerun/js/track.js:283-291（锚点推进）与 trackLoader.js:105-109（D-42 源网格 enabled）；根因位置在 trackLoader.js:161-189（createTrackPieceInstance 无 scaling）与 old/bundle.js:64204/64212（原版镜像）——两者不重叠，故旧修复不可能消除镜像缺失导致的视觉断裂。
+- 玩家所见问题截图：t43-road-d19/d35/d55/d80.png（本地 http://localhost:8765/templerun/index.html 实测，phase=playing，distance 19.1→79.5，PageErrors=0）。

@@ -128,12 +128,12 @@
 - **严重度**：Major
 - **现象描述**：转向计数器 `distanceSinceLastTurn` 只增不减，运行中单调递增至 481（远超 `MAX_DIST_BETWEEN_TURNS=150`），导致 `mustTurn` 永久为真、转向件被强制高频生成，赛道转向过度密集。任务要求覆盖的「难度曲线」「分段生成接缝」维度。
 - **根因分析**（运行时已证实）：
-  - `templerun/js/track.js:298` 每生成一段即 `state.distanceSinceLastTurn += traveledDist`，但**游戏过程中从不重置**（仅 `resetTrack` 重置）。
-  - `track.js:142-143`：`canTurn = distanceSinceLastTurn >= MIN_DIST_BETWEEN_TURNS`、`mustTurn = distanceSinceLastTurn >= MAX_DIST_BETWEEN_TURNS`。计数器只增 → `mustTurn` 永久真 → `track.js:169-182` 强制生成转向件（权重 10）。
+  - `templerun/js/track.js:414` 每生成一段即 `state.distanceSinceLastTurn += traveledDist`，但**游戏过程中从不重置**（仅 `resetTrack` 重置）。
+  - `track.js:196-197`：`canTurn = distanceSinceLastTurn >= MIN_DIST_BETWEEN_TURNS`、`mustTurn = distanceSinceLastTurn >= MAX_DIST_BETWEEN_TURNS`。计数器只增 → `mustTurn` 永久真 → `track.js:196-230` 强制生成转向件（权重 10）。
   - **运行时证据**（`/tmp/probe-misc.cjs`）：`distanceSinceLastTurn` 采样 381→406→411→443→453→481，单调递增，max=481。
   - 注：D-08（A5）修复将 MIN/MAX 从 80/200 调为 60/150，但未解决「计数器永不重置」的根本问题。
 - **影响范围**：难度曲线（转向过度）、赛道多样性（转向件挤占其他段）。
-- **修复状态**：✅已修复（2026-12-06，T-37）。根因 `templerun/js/track.js:320`（`state.distanceSinceLastTurn += traveledDist`，游戏过程中从不重置）；修复：`templerun/js/game.js:101-107` 消费 `pendingTurn` 成功转向时重置 `state.distanceSinceLastTurn = 0`。
+- **修复状态**：✅已修复（2026-12-06，T-37）。根因 `templerun/js/track.js:414`（`state.distanceSinceLastTurn += traveledDist`，游戏过程中从不重置）；修复：`templerun/js/game.js:107/112` 消费 `pendingTurn` 成功转向时重置 `state.distanceSinceLastTurn = 0`。
 - **验证方式**：探针采样 `distanceSinceLastTurn` 应在每次转向后归零，而非单调递增。
 
 ### D-07 玩家可视位置在转弯处切角（corner cutting）（已修复）★本轮新发现
@@ -588,3 +588,89 @@
   - 合成探针 `templerun/probe-d42-source-visibility.mjs`：源网格 `setEnabled(false)`/`isVisible=false`/`visibility=0`/移出视野 时实例均不渲染（中心像素=背景色），仅源网格 enabled+可见时实例渲染（中心像素=白）→ 证实根因。
   - 真实游戏探针 `templerun/probe-d42-verify-fix.mjs`（修复后代码，无运行时干预）：正常游玩距离 2/16/44/79 道路+金币均渲染（`docs/evidence-t41/20-fix-d0.png`~`23-fix-d3.png`），PageErrors=0。
 - **是否需重新部署**：**是**。代码变更影响线上 `https://edugame.nuwaos.cn/templerun/`，需 scp 重新部署后线上生效。
+---
+
+## 八、T-43 道路不连续真实根因分析（2026-12-07，仅分析定位，未改代码）
+
+### 8.1 原神庙逃亡压缩代码：路径与性质
+
+- **路径**：`templerun/old/bundle.js`（9.5MB，119909 行，webpack 压缩/混淆产物）；另有 `templerun/old/2.bundle.js`（2.7KB 异步 chunk，不含道路逻辑）。
+- **性质**：原版 Temple Run 2 网页游戏的**参考下载**（见 `templerun/old/README.md`，来源 https://creative-roof-2096.puter.site/ ），非当前运行代码。当前运行代码为 `templerun/js/*.js`（自研 ES modules）。
+- **关键数据位置**（grep 确认）：
+  - 每块道路的路径 JSON（SourcePath/EstimatedPathLength/SourceLastYRot/GeneratedPath）：`old/bundle.js:65278-65290`（48+15+21+14+17 块，含 straight_a/curve_a/turn_left_a/hill_a/gap_large_a 等）。
+  - `TrackPiece` 类（getEstimatedLength/getSourceLastRotY/lastPointFromPath）：`old/bundle.js:53903-53970`。
+  - `_attachPiece`（接缝拼接）：`old/bundle.js:65957-65967`。
+  - `TrackHelper.createWorldSpline`/`calcPointAlongTrack`（玩家沿世界空间样条移动）：`old/bundle.js:64121-64165`。
+  - `AssetInfo` 镜像缩放 `axisScaling=(-1,1,-1)`：`old/bundle.js:64204,64209,64212,66230,66268,66334`。
+
+### 8.2 原版 vs 当前 track.js 关键差异（3 条，各带文件:行号）
+
+| # | 差异 | 原版（old/bundle.js） | 当前（templerun/js/） |
+|---|------|----------------------|----------------------|
+| 1 | **几何镜像**：原版对每块道路 rootMesh 施加 `scaling=(-1,1,-1)`（X/Z 镜像），使 GLB 几何与路径数据坐标系一致 | `64204`（构造 axisScaling）、`64212`（`rootMesh.scaling = axisScaling.clone()`）、`66230/66268/66334`（池管理器同样镜像） | `trackLoader.js:323-374` `createTrackPieceInstance` **未施加任何 scaling**；`track.js:324-330` 仅设 position/rotation.y |
+| 2 | **旋转枢轴与接缝重叠**：原版绕接缝枢轴 `f` 做 `rotateAround`，并施加 0.01 epsilon 重叠消除缝隙 | `65957-65967`：`f = rootMesh.position + R(WorldRotationY)·lastPt`；`f.subtractInPlace(m*0.01)`；`rotateAround(f, Axis.Y, d)` | `track.js:324-330`：实例绕**网格原点**旋转（`inst.rotation.y = worldRotationY + pieceRotRad`），隐含假设 GLB 网格原点==路径起点，无 epsilon 重叠 |
+| 3 | **玩家-道路耦合**：原版玩家沿稠密世界空间样条（GeneratedPath 经 createWorldSpline 生成）移动，段耗尽即生长新块 | `64121-64130`（createWorldSpline）、`64131-64165`（calcPointAlongTrack 沿 trackPaths 推进） | `track.js:643` `getWorldPositionAt` 沿**稀疏** SourcePath pts 折线插值；`track.js:434/459` 回收/生成阈值用固定 `TRACK.PIECE_LENGTH=30`（config.js:7），而真实块长 5.12-32.7 不等 |
+
+### 8.3 根因结论
+
+**真实根因（主）= 差异 1：缺少 `axisScaling=(-1,1,-1)` 镜像。** 原版对每块道路几何施加 X/Z 镜像（`old/bundle.js:64204/64212`），说明 GLB 几何 authored 方向与路径数据（SourcePath）坐标系**相反**；当前 `trackLoader.js:323-374` 未镜像，实例几何相对路径锚点**反向延伸**——路径数据说块向 -Z 延伸 5.12，实际几何向 +Z 延伸，于是每个接缝处几何错位/间隙，玩家看到道路不连续。
+
+**次根因 = 差异 2：旋转枢轴假设。** 原版绕接缝枢轴 `f` 旋转并加 0.01 epsilon 重叠（`old/bundle.js:65963-65965`）；当前绕网格原点旋转（`track.js:324-330`），若 GLB 网格原点不在路径起点，每块整体偏移。
+
+**之前修复未生效的原因**：T-37/D-02/D-42 修复的是**锚点数学**（track.js:340-348 锚点推进现已正确，30/30 接缝 gap=0）与**实例可见性**（D-42），但**未触及差异 1 的镜像缺失**——锚点链在数学上连续，几何却因未镜像而反向，玩家仍看到不连续。即：**根因判断不完整（漏了镜像这一层），非未部署**（4816a13 已确认 md5 一致、线上冒烟 9/9）。
+
+### 8.4 修复方向（下一轮经确认后执行）
+
+1. 在 `trackLoader.js:createTrackPieceInstance` 对实例施加 `scaling=(-1,1,-1)`（或等价地修正路径数据符号），使几何与路径数据坐标系一致——对齐原版 `old/bundle.js:64204/64212`。
+2. 将实例旋转改为绕接缝枢轴（对齐原版 `rotateAround(f, Axis.Y, d)`，`old/bundle.js:65963-65965`），并加 epsilon 重叠。
+3. 验证：Playwright 探针测量相邻块几何接缝间隙（应=0），线上部署后冒烟回归。
+
+## 九、T-44 道路不连续：镜像+接缝枢轴+epsilon 已实施，残余不连续已定位（2026-12-08，未部署）
+
+### 9.1 本轮已实施修复
+
+- **镜像**：`templerun/js/trackLoader.js:209`（源网格）与 `:347`（实例）`scaling.set(-1, 1, -1)`，对齐原版 `old/bundle.js:64204/64212/66230`（Babylon InstancedMesh 不继承源网格变换，镜像必须逐实例施加）。
+- **接缝枢轴 + epsilon**：`templerun/js/track.js:99-120` 新增 `seamPivot()`（`SEAM_EPSILON=0.01`，对齐原版 `old/bundle.js:65963-65965` 的 `f.subtractInPlace(m*0.01)` 重叠），`track.js:312` 放置改用接缝枢轴；链重置 `track.js:173-176/599-622`。
+
+### 9.2 验证（Playwright 实测，非 node --check）
+
+- 探针 `templerun/probe-t44-road-continuity.mjs`（diag 运行）：跑过 7 个分段接缝 + 1 个 L 形转弯（turn_left_a d85），PageErrors=0；截图 `docs/evidence-diag/`。
+- 同会话镜像 A/B（`templerun/probe-t44-geomoffset.mjs`）：mirror ON missRate 0.575/0.537 vs OFF 0.8626 → 镜像方向正确且必要。
+- 结论：镜像+枢轴+epsilon 有效（missRate 由 0.86-0.99 降至 0.49-0.66），但**道路不连续未完全消除**（`docs/evidence-diag/diag-turn1-d85.png` 可见玩家经过空洞）。
+
+### 9.3 残余根因（已定位，下一轮修复）
+
+- GLB 几何 authored 原点逐类型不一致：实测 local bbox（`templerun/probe-t44-localbbox.mjs`）显示部分类型原点居中（straight_a/e/f/b：z-span 对称），部分类型 authored 向 +Z 反向（straight_d/organic_a/organic_b/turn_left_a/turn_right_a/bridge_gap_a/jump_or_slide_a：z-span 为 [−小, +大]）。
+- 居中类型在下一块更短时接缝处产生 (L_i−L_{i+1})/2 间隙；反向 authored 类型镜像后几何向锚点后方延伸。两种 authored 约定并存 → 单一镜像无法同时对齐所有类型。
+- 原版以逐件放置吸收该差异：pack 块加载时 (-1,-1,-1)（`old/bundle.js:66268`）、回收时改 (1,1,-1)（`old/bundle.js:66334`）、单块 (-1,1,-1)（`old/bundle.js:66230`）；当前实现仅复刻单块镜像。
+- 修复方向（下一轮）：按类型 local bbox 补偿放置（使几何 z-span 对齐路径区间），或统一路径数据符号约定。
+
+### 9.4 是否需重新部署：是（代码变更未部署；按本轮约束不 commit/push/部署）
+
+### 9.5 本轮续修：路径数据再生 + 变换顺序假设证伪（2026-12-08，未部署）
+
+- **路径数据再生**：`templerun/js/trackData.js` 的 pts 此前为手工近似，与原版 GeneratedPath 偏差巨大（curve_a z=-10：ours x=-2.25 vs 原版 0.57），是接缝错位的另一根因。本轮从 `old/bundle.js:65278` 原版路径数据 JSON 提取至 `templerun/orig-pathdata.json`，再生全部 25 类型的 pts/len/rot（pts=GeneratedPath x,z 四位小数；len=折线弧长；rot=SourceLastYRot），obstacles/gaps 保留。
+- **效果**：同探针 missRate 0.5667 → 0.3911；straight_a 21/45 → 0/30、turn_left_a 25/27 → 1/1；PageErrors=0。
+- **证伪假设（已回滚）**：「Babylon 实例 S 先于 qSrc、原版 qSrc 先于 S」的变换顺序假设经 A/B 证伪——共轭四元数（翻转 x,z 分量）后同类型 miss 率反升（straight_d 30%→93%、straight_organic_c 18.5%→72%），已回滚为原始 qSrc 顺序（`trackLoader.js:363`）。
+- **残余**：missRate 逐 run 在 0.39-0.47 波动（赛道序列每 run 随机生成，跨 run 不可直接比较）；miss 集中于个别类型（curve_a/turn_*/straight_organic_a 等，个别 run 内该类型 100% miss），定位为逐类型横向中心标定 `lateralCenterByType` 仅在单一 Z（zMax-0.5）测量，弯曲类型中心线随 Z 变化、常量偏移无法抵消。
+- **验证**：`probe-t44-road-continuity.mjs` 每 run 跑过 6-14 个分段接缝 + 1 个 L 形转弯，PageErrors=0；截图 `docs/evidence-t44/t44-seam*.png`、`t44-turn1-*.png`。
+
+### 9.6 本轮续修二：逐类型朝向标定 + 放置偏移 + _worldPos 取消根因（2026-12-08，未部署）
+
+- **逐类型朝向标定**：`templerun/js/trackLoader.js:68` `calibrateOrientation()` 在加载期对每类型从候选四元数集（id/rx±90/rz±90/ry±90 及其与 ry180 的积）中选出使 oriented bbox 长轴对齐 Z 的修正 Q，折入 `_srcQuat = Q * qSrc`（`trackLoader.js:363`），导出 `getOrientationFix`（`:417`）。实测 FIXES：straight_a/c/e/f/organic_b/gap_*/bridge_a=identity、curve_a/turn_*/straight_d/organic_a/organic_c=Rx90、ledge_*/ledge_left/right_a=Rz90、jump_over_b/junction_b/stumble=Ry90 → 消除「部分类型道路竖立成板」的残余不连续来源之一。
+- **逐类型放置偏移**：`getPlacementOffset` {y:-floorTop, x:-lat, z:-zMax} 在 `track.js:320-330` 以 world = pivot + R_y(theta)·offset 施加，抵消 authored 原点逐类型不一致（floor 高度/横向中心/+Z 反向 span）。
+- **_worldPos 取消根因（本轮关键修复）**：`templerun/js/track.js:410` 此前 `piece._worldPos = inst.position`（含放置偏移），而 `getWorldPositionAt` 以 `_worldPos` 为路径原点 → 放置偏移在路径映射中被自身抵消（几何 authored local z-span [4.06,9.16] 永不对齐路径 pts z-span [-5.12,0]，straight_f/turn_right_a 100% miss）。改为 `piece._worldPos = (pivot.x, 0, pivot.z)`（本块起始接缝，与原版 root.position 同源 `old/bundle.js:65960-65965`）后偏移不再抵消。
+- **效果**：`probe-t44-road-continuity.mjs t44x`：missRate 0.4357→0.363；straight_organic_b 212/422(50%)→1/112(0.9%)；PageErrors=0；跑过 4 接缝 + 1 L 形转弯（turn_left_a d60）。截图 `docs/evidence-t44x/`。
+- **残余**：missRate 仍 0.363（straight_organic_a 26/26、straight_organic_c 62/87、turn_left_a 34/51 仍 100%/71%/67%）；top 视图仍见分段间隙。根因：弯曲/organic 类型的 authored 几何 local 帧与路径 pts 帧差异非常量（横向中心随 Z 变化），单一常量偏移（lat 仅在 zMax-0.5 单截面测量）无法逐截面对齐；需逐截面路径再生或几何重定向，超出本轮范围。
+- **是否需重新部署**：是（本轮按约束不 commit/push/部署）。
+
+### 9.7 T-44b：朝向修正 Q 是原版没有的额外变换 → 改 identity，消除 organic/turn 类型 180° 翻转
+- **根因**：原版 `_attachPiece`（`old/bundle.js:65957-65967`）只设 `rootMesh.position`（接缝枢轴+epsilon，`:65963-65965`）与 `rotateAround(f, Y, d)`（`:65965`），**保留 authored 节点旋转 qSrc 原样，无任何额外朝向修正**。本移植的 `calibrateOrientation` bbox 标定 Q 是原版没有的额外变换；对 organic/turn/curve 类型它选中了 180° 翻转（实例 rq w=0，`probe-t44-align.mjs` 实测），把可行走地板翻成朝下，向下连续性射线全部落空。
+- **修复**：`templerun/js/trackLoader.js:68-73` `calibrateOrientation()` 直接返回 identity（与原版旋转处理一致），`_srcQuat=Q*qSrc`（`:363`）退化为 qSrc。
+- **效果**：`probe-t44-road-continuity.mjs t44y`：missRate 0.363→**0.1584**；straight_organic_a 26/26(100%)→**0/162(0%)**、straight_organic_b 0/129(0%)、straight_b/c/d/e 全 0%；PageErrors=0；11 接缝 + 1 L 形转弯截图 `docs/evidence-t44y/`。
+- **残余**：bridge_a/bridge_gap_a（桥类型设计性缺口）、turn_left_a（L 形）仍有 miss；top 视图仍见部分分段。
+- **是否需重新部署**：是（本轮按约束不 commit/push/部署）。
+
+### 9.8 T-48：道路连续性终验 — missRate 0.1584→0.0063，零真实空洞
+- **验证**：`probe-t44-road-continuity.mjs t48`：missRate 0.1584→**0.0063**（6/960）；missesNoFootprint={}（**零真实空洞**）；6 个 miss 全部 inFootprint=true（几何边缘射线落空，非道路缺失）；missesByType {straight_organic_b:2, straight_b:1, curve_c:3}；turn_left_a 0/30；PageErrors=0；9 接缝 + 1 L 形转弯截图 `docs/evidence-t48/`。
+- **是否需重新部署**：是（本轮按约束不 commit/push/部署）。

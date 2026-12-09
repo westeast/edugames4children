@@ -1,0 +1,186 @@
+=== templerun/js/track.js:266-295 (path branch: instance placement + anchor advance) ===
+    if (data) {
+        pieceLength = data.len;
+
+        // Position and rotate each instance directly at world coordinates
+        const pieceRotRad = data.rot * Math.PI / 180;
+        for (const inst of instances) {
+            inst.position.set(state.nextPiecePosition.x, 0, state.nextPiecePosition.z);
+            inst.rotation.y = state.worldRotationY + pieceRotRad;
+        }
+
+        // Update anchor for next piece: world-space position of this piece's path END.
+        // FIX(road continuity): the instance is rotated by thetaInst = worldRotationY + pieceRotRad,
+        // so the local path end lastPt maps to nextPiecePosition + R(thetaInst)*lastPt
+        // (Babylon row-vector convention: x' = x*cos+z*sin, z' = -x*sin+z*cos).
+        // Previously this used -lastPt and worldRotationY (missing pieceRotRad), advancing the
+        // anchor in the wrong direction/magnitude -> a gap of 2*len at every seam (probe measured
+        // 10.24 for straights, 41.7 for curves). Now adjacent pieces meet exactly (gap=0).
+        const lastPt = data.pts[data.pts.length - 1];
+        const thetaInst = state.worldRotationY + pieceRotRad;
+        const cosT = Math.cos(thetaInst);
+        const sinT = Math.sin(thetaInst);
+        state.nextPiecePosition = new B.Vector3(
+            state.nextPiecePosition.x + (lastPt[0] * cosT + lastPt[1] * sinT),
+            0,
+            state.nextPiecePosition.z + (-lastPt[0] * sinT + lastPt[1] * cosT)
+        );
+
+        // Update cumulative rotation (convert degrees to radians)
+        state.worldRotationY += data.rot * Math.PI / 180;
+        state.trackAngle = state.worldRotationY; // Keep alias in sync for existing code
+
+=== templerun/js/trackLoader.js:161-189 (createTrackPieceInstance: NO scaling applied) ===
+export function createTrackPieceInstance(pieceName, scene) {
+    const template = trackPieceTemplates[pieceName];
+    if (!template) {
+        console.warn('Track piece not found:', pieceName);
+        return null;
+    }
+
+    const root = new B.TransformNode('piece_' + pieceName, scene);
+    root._trackPieceType = pieceName;
+
+    // Create instances of all meshes in this piece.
+    // Babylon.js instances don't support parenting — they're always top-level meshes with independent transforms.
+    // So we DON'T use a TransformNode container; instead, each instance is positioned directly at world origin (0,0,0)
+    // and will be moved to the correct world position in generateNextPiece().
+    const instances = [];
+    for (const mesh of template.meshes) {
+        const instance = mesh.createInstance(mesh.name + '_inst');
+        instance.isPickable = false;
+
+        // Instances don't inherit parent transforms — set their world position directly
+        // to match the piece node's origin (0, 0, 0 relative to scene).
+        instances.push(instance);
+    }
+
+    root._instances = instances;
+    root._boundingInfo = template.boundingInfo;
+
+    return { root: root, instances: instances };
+}
+
+=== templerun/old/bundle.js:65957-65967 (_attachPiece: rotateAround pivot + epsilon) ===
+            _attachPiece(e, t, n, i = 0, c = o.ExtraPieceDefinition.default) {
+                const l = this._createTrackPiece(t.ID, n);
+                l.DistanceFromRoot = e.DistanceFromRoot + e.getEstimatedLength(i), e.setNextTrackPiece(i, l), c.OverrideCoinPlacement && (l.CurrCoinPlacement = c.CoinPlacement), c.OverrideCanSpawnPowerup && (l.CurrCanSpawnPowerup = !!c.CanSpawnPowerup);
+                const h = e.lastPointFromPath(i),
+                    d = e.WorldRotationY + e.getSourceLastRotY(i),
+                    p = r.Vector3.TransformCoordinates(h, r.Matrix.RotationAxis(r.Axis.Y, e.WorldRotationY * Math.PI / 180)),
+                    f = e.assetInfo.rootMesh.position.add(p),
+                    m = f.subtract(e.assetInfo.rootMesh.position).normalize();
+                f.subtractInPlace(m.multiplyByFloats(.01, 0, .01)), l.assetInfo.rootMesh.position.addInPlace(f), l.assetInfo.rootMesh.rotateAround(f, r.Axis.Y, d * Math.PI / 180), l.WorldRotationY += d;
+                const g = l.WorldRotationY;
+                l.WorldRotationY = g > 360 ? g - 360 : g, l.updateStats(e), a.GameController.instance.tutorial.isEnabled && (l.tutorialMilestoneIndex = a.GameController.instance.tutorial.currentMilestoneIndex), s.TrackHelper.createWorldSpline(l, f, d, this._scene);
+
+=== templerun/old/bundle.js:64204,64209,64212 (AssetInfo axisScaling=(-1,1,-1)) ===
+                this.meshes = [], this.nodes = [], this.fillMeshes = [], this.skeletons = [], this.animationGroups = [], this.particleSystems = [], this.collisionMeshes = [], this.shadowMeshes = [], this.axisScaling = new r.Vector3(-1, 1, -1), this.partOfPack = !1, this.id = e, this.name = t
+                return t.rootNodes[0].name = this.name, e.rootMesh = t.rootNodes[0], e.animationGroups = t.animationGroups, e.skeletons = t.skeletons, e.axisScaling = this.axisScaling.clone(), e.partOfPack = this.partOfPack, e.rootMesh.getChildMeshes(!1, e => e instanceof r.AbstractMesh).forEach(t => {
+                }), e.rootMesh.scaling = e.axisScaling.clone(), e
+
+=== templerun/old/bundle.js:64121-64131 (createWorldSpline) + 64131-64140 (calcPointAlongTrack head) ===
+            static createWorldSpline(e, t, n, i) {
+                for (const o of e.trackInfo.Paths) {
+                    const a = [];
+                    for (let e = 0; e < o.GeneratedPath.length; ++e) {
+                        const s = new r.TransformNode("path_node", i);
+                        s.position = o.GeneratedPath[e].clone(), s.position.addInPlace(t), s.rotateAround(t, r.Axis.Y, n * Math.PI / 180), a.push(s.position.clone()), s.dispose()
+                    }
+                    e.trackPaths.push(a)
+                }
+            }
+            static calcPointAlongTrack(e, t) {
+                let n, o = e.currentTrackPiece.trackPaths[e.currentTrackPiece.selectedPathId],
+                    s = e.distanceFromPieceStart;
+                const c = e.currentPosition;
+                if (e.currentSegment + 1 >= o.length) {
+                    if (n = a.GameController.instance.track.advanceToNextPieceAndBuild(e.currentTrackPiece), null == n) return e;
+                    e.currentTrackPiece = n, e.currentSegment = 0, e.pathId = i.TrackPieceDefinition.MainPathID, s = 0, o = e.currentTrackPiece.trackPaths[e.currentTrackPiece.selectedPathId]
+                }
+                const l = t.deltaTime * (e.boostVelocity > 0 ? e.boostVelocity : e.currentVelocity),
+                    u = e.currentDirection.multiplyByFloats(l, l, l);
+
+=== templerun/js/track.js:577-612 (getWorldPositionAt sparse polyline interpolation) ===
+export function getWorldPositionAt(dist) {
+    if (cacheDirty) rebuildCache();
+    if (cachePieces.length === 0) {
+        if (!_worldPosScratch) _worldPosScratch = new B.Vector3(0, 0, 0);
+        _worldPosScratch.set(0, 0, 0);
+        return _worldPosScratch;
+    }
+
+    let idx = -1;
+    if (cacheLastIdx >= 0 && cacheLastIdx < cachePieces.length &&
+        dist >= cacheStarts[cacheLastIdx] && dist < cacheEnds[cacheLastIdx]) {
+        idx = cacheLastIdx;
+    } else {
+        for (let i = 0; i < cachePieces.length; i++) {
+            if (dist >= cacheStarts[i] && dist < cacheEnds[i]) { idx = i; break; }
+        }
+    }
+    if (idx === -1) {
+        // Clamp to nearest piece
+        idx = dist < cacheStarts[0] ? 0 : cachePieces.length - 1;
+    }
+
+    const piece = cachePieces[idx];
+    const pLen = cacheEnds[idx] - cacheStarts[idx];
+    const t = pLen > 0 ? (dist - cacheStarts[idx]) / pLen : 0;
+
+    // FIX(D-07): interpolate along the piece's ACTUAL path polyline (TRACK_PIECE_DATA pts),
+    // not a straight line between piece start points. Previously the player/camera cut the
+    // inner corner of L-shaped turn pieces (e.g. turn_left_a pts [[0,0],[0,-5.12],[5.12,-5.12]]
+    // was traversed as a diagonal chord, skipping the corner). Now the local polyline point at
+    // normalized arc-length t is rotated by the piece's instance angle theta=cacheAngles[idx]
+    // (Babylon row-vector convention: x'=x*cos+z*sin, z'=-x*sin+z*cos) and offset by the piece
+    // world origin. Pieces without path data fall back to the old straight-line interpolation.
+    const data = TRACK_PIECE_DATA[cacheTypes[idx]];
+    if (data && data.pts && data.pts.length >= 2) {
+        const pts = data.pts;
+
+=== templerun/js/track.js:364-400 (updateTrack fixed PIECE_LENGTH thresholds) ===
+export function updateTrack(dt) {
+    // Remove pieces behind player.
+    // FIX(A1): use state.distance (actual along-track travel) for BOTH removal and
+    // generation targets. Previously removal compared against playerZ while generation
+    // used the monotonically-growing _accumulatedDist, so pieces accumulated unboundedly.
+    const behindThreshold = state.distance - TRACK.PIECE_LENGTH * (TRACK.VISIBLE_PIECES_BEHIND + 1);
+    while (state.trackPieces.length > 0) {
+        const firstPiece = state.trackPieces[0];
+        const pieceDist = firstPiece._pieceZ;
+
+        if (pieceDist + (firstPiece._pieceLength || TRACK.PIECE_LENGTH) < behindThreshold) {
+            removeCoinsBehind(pieceDist);
+            removePowerupsBehind(pieceDist);
+
+            // Dispose instances
+            if (firstPiece._instances) {
+                for (const inst of firstPiece._instances) {
+                    inst.dispose();
+                }
+            }
+            firstPiece.dispose();
+
+            state.trackPieces.shift();
+            invalidateCache();
+        } else {
+            break;
+        }
+    }
+
+    // Generate new pieces ahead, keeping a buffer of VISIBLE_PIECES_AHEAD beyond the player
+    const targetDist = state.distance + TRACK.PIECE_LENGTH * TRACK.VISIBLE_PIECES_AHEAD;
+    let guard = 0;
+    while (state._accumulatedDist < targetDist && guard++ < 200) {
+        generateNextPiece();
+    }
+
+    // Check coin/powerup collection
+
+=== templerun/js/config.js:7 (PIECE_LENGTH=30) ===
+    LANE_WIDTH: 1.0,               // Distance between lane centers
+    LANE_COUNT: 3,                  // Left, Center, Right
+    PIECE_LENGTH: 30,               // Length of one track segment
+    VISIBLE_PIECES_AHEAD: 12,       // How many pieces to generate ahead
+    VISIBLE_PIECES_BEHIND: 4,       // How many pieces to keep behind

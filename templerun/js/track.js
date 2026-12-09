@@ -4,7 +4,7 @@ const B = window.BABYLON;
 
 import { state, TRACK } from './config.js';
 import { weightedRandom } from './utils.js';
-import { loadTrackPieces, createTrackPieceInstance, TRACK_PIECES, hasPiece } from './trackLoader.js';
+import { loadTrackPieces, createTrackPieceInstance, TRACK_PIECES, hasPiece, getPlacementOffset } from './trackLoader.js';
 import { spawnCoinsForPiece, removeCoinsBehind, checkCoinCollection } from './coins.js';
 import { spawnPowerupForPiece, removePowerupsBehind, checkPowerupCollection } from './powerups.js';
 import { TRACK_PIECE_DATA } from './trackData.js';
@@ -90,6 +90,50 @@ let cacheLastIdx = -1;       // last found index (player moves forward monotonic
 // Callers must consume the value immediately (read .x/.y/.z) before the next call.
 let _worldPosScratch = null;
 
+// === FIX(T-44): seam pivot + epsilon overlap (original _attachPiece, old/bundle.js:65960-65965) ===
+// The original places each new piece's root at the seam point f = previous root position +
+// R(WorldRotationY)·lastPt, pulls f back 0.01 along the travel direction m = normalize(f - prevRoot)
+// so consecutive pieces overlap slightly (epsilon overlap hides hairline gaps at seams), then rotates
+// around f (rotateAround(f, Axis.Y, d)). Our instances are top-level meshes whose local origin is the
+// path start, so placing the instance origin at f and setting rotation.y reproduces that exactly.
+const SEAM_EPSILON = 0.01;
+let lastPlacementOrigin = null;
+
+function seamPivot() {
+    const seam = state.nextPiecePosition;
+    let mx = 0, mz = 0;
+    if (lastPlacementOrigin) {
+        const dx = seam.x - lastPlacementOrigin.x;
+        const dz = seam.z - lastPlacementOrigin.z;
+        const len = Math.sqrt(dx * dx + dz * dz);
+        if (len > 1e-8) { mx = dx / len; mz = dz / len; }
+    }
+    if (mx === 0 && mz === 0) {
+        // First piece / degenerate seam: travel direction = local (0,-1) rotated by heading
+        // (Babylon row-vector convention: x' = x·cos + z·sin, z' = -x·sin + z·cos).
+        const theta = state.worldRotationY;
+        mx = -Math.sin(theta);
+        mz = -Math.cos(theta);
+    }
+    const pivot = { x: seam.x - mx * SEAM_EPSILON, z: seam.z - mz * SEAM_EPSILON };
+    lastPlacementOrigin = pivot;
+    return pivot;
+}
+
+// FIX(T-44): Babylon InstancedMesh does NOT inherit the source mesh node transform. Every
+// base_pack.glb road node carries a rotationQuaternion (±90° about X) that orients the authored
+// geometry (length along local Y) into the path direction; the original game keeps that node
+// rotation (it only overrides position/scaling, old/bundle.js:65957-65967), so instances rendered
+// without it stood as vertical slabs with Z-gaps — the residual road discontinuity. Compose it here:
+// R_world = R_y(theta) * qSrc, matching the original's T(f)·R_pl·R_quat·S(axisScaling)·geometry.
+function setInstanceOrientation(inst, theta) {
+    if (inst._srcQuat) {
+        inst.rotationQuaternion = B.Quaternion.RotationAxis(B.Axis.Y, theta).multiply(inst._srcQuat);
+    } else {
+        inst.rotation.y = theta;
+    }
+}
+
 function invalidateCache() {
     cacheDirty = true;
 }
@@ -128,6 +172,7 @@ export async function initTrack(sceneRef) {
     state._accumulatedDist = 0;
     state.nextPiecePosition = new B.Vector3(0, 0, 0); // First piece starts at origin
     state.worldRotationY = 0;
+    lastPlacementOrigin = null; // FIX(T-44): seam-pivot chain restarts with the track
     state.distanceSinceLastTurn = 0;
     state.distanceSinceLastObstacle = 0;
     state.distanceSinceLastPowerup = 0;
@@ -263,14 +308,26 @@ function generateNextPiece() {
     const data = TRACK_PIECE_DATA[pieceType];
     let pieceLength;
 
+    // FIX(T-44): seam pivot with epsilon overlap (see seamPivot above / old/bundle.js:65960-65965).
+    const pivot = seamPivot();
+
     if (data) {
         pieceLength = data.len;
 
         // Position and rotate each instance directly at world coordinates
         const pieceRotRad = data.rot * Math.PI / 180;
+        const thetaInst0 = state.worldRotationY + pieceRotRad;
+        const off0 = getPlacementOffset(pieceType);
+        const cos0 = Math.cos(thetaInst0);
+        const sin0 = Math.sin(thetaInst0);
         for (const inst of instances) {
-            inst.position.set(state.nextPiecePosition.x, 0, state.nextPiecePosition.z);
-            inst.rotation.y = state.worldRotationY + pieceRotRad;
+            inst.position.set(pivot.x, 0, pivot.z);
+            // FIX(T-44): world = pivot + R_y(theta)*offset (getPlacementOffset): cancels the authored
+            // per-type origin offset (floor height, lateral center, +Z authored span vs -Z path run).
+            inst.position.x += off0.x * cos0 + off0.z * sin0;
+            inst.position.z += -off0.x * sin0 + off0.z * cos0;
+            inst.position.y += off0.y;
+            setInstanceOrientation(inst, state.worldRotationY + pieceRotRad);
         }
 
         // Update anchor for next piece: world-space position of this piece's path END.
@@ -307,10 +364,18 @@ function generateNextPiece() {
             state.nextPiecePosition = new B.Vector3(0, 0, 0);
         }
 
-        // Place instance at the current anchor (path start), rotated by current heading.
+        // Place instance at the seam pivot (path start), rotated by current heading.
+        // FIX(T-44): pivot carries the epsilon overlap, same as the path-data branch above.
+        const thetaInst1 = state.worldRotationY;
+        const off1 = getPlacementOffset(pieceType);
+        const cos1 = Math.cos(thetaInst1);
+        const sin1 = Math.sin(thetaInst1);
         for (const inst of instances) {
-            inst.position.set(state.nextPiecePosition.x, 0, state.nextPiecePosition.z);
-            inst.rotation.y = state.worldRotationY;
+            inst.position.set(pivot.x, 0, pivot.z);
+            inst.position.x += off1.x * cos1 + off1.z * sin1;
+            inst.position.z += -off1.x * sin1 + off1.z * cos1;
+            inst.position.y += off1.y;
+            setInstanceOrientation(inst, state.worldRotationY);
         }
 
         // Advance anchor to the path end: local (0, -pieceLength) rotated by worldRotationY
@@ -335,14 +400,14 @@ function generateNextPiece() {
     piece._pieceZ = state._accumulatedDist;
     state._accumulatedDist += pieceLength;
 
-    // Store world position from the first instance (instances have independent transforms,
-    // so we read their actual world coordinates for camera/chaser lookup).
-    if (instances.length > 0) {
-        const inst = instances[0];
-        piece._worldPos = new B.Vector3(inst.position.x, inst.position.y, inst.position.z);
-    } else {
-        piece._worldPos = new B.Vector3(state.nextPiecePosition.x, 0, state.nextPiecePosition.z);
-    }
+    // FIX(T-44): _worldPos is the path origin used by getWorldPositionAt (player/camera/chaser/
+    // continuity rays). It MUST be this piece's START seam (pivot), not inst.position: the placement
+    // offset (getPlacementOffset) is added to inst.position, and since the path origin moved with it,
+    // an inst.position-based origin cancelled the offset in the path mapping — the authored geometry's
+    // local frame (e.g. straight_f z-span [4.06,9.16]) never met the path pts frame (z-span [-5.12,0]),
+    // leaving a constant along-track mismatch (probe: straight_f/turn_right_a 100% miss). The seam
+    // pivot is the same origin the original game uses for root.position (old/bundle.js:65960-65965).
+    piece._worldPos = new B.Vector3(pivot.x, 0, pivot.z);
 
     // Update distance counters along the path
     const traveledDist = data ? data.len : pieceLength;
@@ -549,6 +614,7 @@ export function resetTrack() {
     state.nextPiecePosition = new B.Vector3(0, 0, 0);
     state.worldRotationY = 0;
     state._accumulatedDist = 0;
+    lastPlacementOrigin = null; // FIX(T-44): seam-pivot chain restarts with the track
 
     removeCoinsBehind(Infinity);
     removePowerupsBehind(Infinity);

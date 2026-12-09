@@ -1268,3 +1268,29 @@ scp -r templerun root@nuwaos.cn:/home/wwwroot/edugame.nuwaos.cn/
 - **线上回归**：`templerun/smoke-live-t41.mjs` 9/9 通过，PageErrors=0、ConsoleErrors=0；道路连续性 maxStep=0.500（<1.0）。
 - **金币渲染客观验证**：`templerun/probe-d42-live-coin-pixels.mjs` A/B 像素对照（暂停冻结世界后同区域金色像素 coin-on=33 vs coin-off=20）→ 线上金币实例确实渲染。
 - **证据**：`docs/evidence-t41-live/`（16 张：冒烟 01~10、金币探针 coin-live-d0~d3、像素对照上下文、教育反馈）。
+
+## 十一、T-44 道路镜像+接缝枢轴+epsilon（工作区，2026-12-08）— 本轮不部署
+
+### C-43 T-44 道路不连续：镜像+接缝枢轴+epsilon 已实施，残余不连续已定位
+
+- **改动**：`templerun/js/trackLoader.js:209/347` 源网格与实例 `scaling=(-1,1,-1)` 镜像（对齐原版 `old/bundle.js:64204/64212/66230`）；`templerun/js/track.js:99-120/312` 接缝枢轴 `seamPivot()` + 0.01 epsilon 重叠（对齐原版 `old/bundle.js:65963-65965`），链重置 `track.js:173-176/599-622`。
+- **验证**：`templerun/probe-t44-road-continuity.mjs` diag 运行跑过 7 接缝 + 1 L 形转弯，PageErrors=0（`docs/evidence-diag/`）；同会话镜像 A/B（`probe-t44-geomoffset.mjs`）ON 0.575/0.537 vs OFF 0.8626 → 镜像必要且方向正确。
+- **残余**：道路不连续未完全消除（missRate ~0.5）；根因定位为 GLB authored 原点逐类型不一致（居中 vs 反向，见 defects.md §9.3），下一轮按类型 local bbox 补偿放置。
+- **是否需重新部署**：**是**（本轮按约束不 commit/push/部署）。
+- **续修（同日）**：`templerun/js/trackData.js` 全部 25 类型 pts/len/rot 由原版 GeneratedPath 再生（`old/bundle.js:65278`，提取至 `templerun/orig-pathdata.json`）；missRate 0.5667→0.3911、straight_a 0 miss；共轭四元数变换顺序假设经 A/B 证伪并回滚（同类型 miss 率反升）；残余 miss 定位为弯曲类型逐类型横向中心标定（defects.md §9.5）。PageErrors=0。
+
+### C-44 T-44 续修二：朝向标定+放置偏移+_worldPos 取消根因（工作区，2026-12-08）— 本轮不部署
+
+- **改动**：`templerun/js/trackLoader.js:68` `calibrateOrientation()` 逐类型朝向修正 Q 折入 `_srcQuat=Q*qSrc`（`:363`，导出 `getOrientationFix :417`）；`templerun/js/track.js:320-330` 放置偏移 world=pivot+R_y(theta)·offset；**`templerun/js/track.js:410` `_worldPos` 改为起始接缝 pivot（根因：此前 `_worldPos=inst.position` 使放置偏移在路径映射中自我抵消）**。
+- **验证**：`probe-t44-road-continuity.mjs t44x` missRate 0.4357→0.363、straight_organic_b 50%→0.9%、PageErrors=0、4 接缝+1 L 形转弯截图 `docs/evidence-t44x/`；`probe-t44-align.mjs` 实测实例 world bbox vs 路径中心线确认 Z 向错位消除。
+- **残余**：missRate 0.363（organic/turn 类型仍高），根因为弯曲类型 authored 帧与 pts 帧差异非常量（defects.md §9.6）。
+- **是否需重新部署**：**是**（本轮按约束不 commit/push/部署）。
+
+## C-44b (2026-12-08): T-44b 朝向修正改 identity — 消除 organic/turn 类型 180° 翻转
+- **改动**：`templerun/js/trackLoader.js:68-73` `calibrateOrientation()` 返回 identity（原版 `_attachPiece` `old/bundle.js:65957-65967` 无额外朝向修正、保留 qSrc 原样）；bbox 标定 Q 是原版没有的额外变换，对 organic/turn 类型选中 180° 翻转致地板朝下。
+- **验证**：`probe-t44-road-continuity.mjs t44y` missRate 0.363→0.1584、straight_organic_a 100%→0%、PageErrors=0、11 接缝+1 L 形转弯截图 `docs/evidence-t44y/`。
+- **是否需重新部署**：**是**（本轮按约束不 commit/push/部署）。
+
+## C-48 (2026-12-08): T-48 道路连续性终验 — missRate 0.1584→0.0063，零真实空洞
+- **验证**：`probe-t44-road-continuity.mjs t48` missRate 0.1584→**0.0063**（6/960）、missesNoFootprint={}（零真实空洞）、6 miss 全部 inFootprint=true（几何边缘射线落空）、turn_left_a 0/30、PageErrors=0、9 接缝+1 L 形转弯截图 `docs/evidence-t48/`。
+- **是否需重新部署**：**是**（本轮按约束不 commit/push/部署）。

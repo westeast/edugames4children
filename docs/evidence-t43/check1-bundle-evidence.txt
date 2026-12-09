@@ -1,0 +1,89 @@
+$ ls -la templerun/old/bundle.js templerun/old/2.bundle.js templerun/old/README.md
+-rw-r--r-- 1 admin 197121    2713  6月 13 05:29 templerun/old/2.bundle.js
+-rw-r--r-- 1 admin 197121 9532809  6月 13 05:49 templerun/old/bundle.js
+-rw-r--r-- 1 admin 197121    1733  6月 13 06:02 templerun/old/README.md
+
+$ head -c 400 templerun/old/bundle.js
+/*! For license information please see bundle.js.LICENSE.txt */ ! function(e) {
+    function t(t) {
+        for (var n, r, o = t[0], a = t[1], s = 0, l = []; s < o.length; s++) r = o[s], Object.prototype.hasOwnProperty.call(i, r) && i[r] && l.push(i[r][0]), i[r] = 0;
+        for (n in a) Object.prototype.hasOwnProperty.call(a, n) && (e[n] = a[n]);
+        for (c && c(t); l.length;) l.shift()()
+   
+
+$ grep -n "axisScaling" templerun/old/bundle.js | cut -c1-160
+64204:                this.meshes = [], this.nodes = [], this.fillMeshes = [], this.skeletons = [], this.animationGroups = [], this.particleSystems = [], this.c
+64209:                return t.rootNodes[0].name = this.name, e.rootMesh = t.rootNodes[0], e.animationGroups = t.animationGroups, e.skeletons = t.skeletons, e.a
+64212:                }), e.rootMesh.scaling = e.axisScaling.clone(), e
+66230:                        c.container.removeAllFromScene(), c.axisScaling = new r.Vector3(-1, 1, -1);
+66268:                s.meshes = a.meshes, s.animationGroups = a.animationGroups, s.skeletons = a.skeletons, s.container = a, s.axisScaling = new r.Vector3(-1, 
+66334:                e.rootMesh.setEnabled(!1), e.rootMesh.position = r.Vector3.Zero(), e.rootMesh.rotationQuaternion = void 0, e.rootMesh.rotation = r.Vector3
+
+$ grep -n "_attachPiece(e, t, n" templerun/old/bundle.js
+65957:            _attachPiece(e, t, n, i = 0, c = o.ExtraPieceDefinition.default) {
+
+$ grep -n "static calcPointAlongTrack\|static createWorldSpline" templerun/old/bundle.js
+64121:            static createWorldSpline(e, t, n, i) {
+64131:            static calcPointAlongTrack(e, t) {
+
+$ cat templerun/old/README.md
+# Temple Run 2 - Reference Game Download
+
+Downloaded from: https://creative-roof-2096.puter.site/
+
+## Files Summary
+
+### Core Files
+- bundle.js (9.1MB) - Main game bundle
+- 2.bundle.js (2.7KB) - Async chunk
+- index.html - Entry point (modified to work locally)
+- global.css (2.9KB) - Styling
+
+### 3D Models (GLB)
+- assets/environments/Machu_Skybox.glb - Skybox
+- assets/characters/guy_dangerous/guy_dangerous.glb - Player character
+- assets/characters/demon_monkey/demon_monkey_chaser.glb - Chaser
+- assets/objects/coins/default_coin_gold.glb - Coins
+- assets/objects/pickups/*.glb - Power-ups (Shield, Boost, Vacuum)
+- assets/tracks/Machu/Base/base_pack.glb - Track base
+- assets/tracks/Machu/Forest/*.glb - Forest track pieces
+- assets/tracks/Machu/MineCart/mine_cart_a_prefab.glb - Mine cart
+
+### Textures
+- assets/textures/machu_master_a.jpg - Master texture
+- assets/textures/machu_lightmaps.jpg - Lightmaps
+- assets/textures/foliage_transparent.webp - Foliage
+- assets/textures/beige_bg.jpg - Background
+
+### Audio
+- assets/sounds/music/*.ogg - Music tracks
+- assets/sounds/sfx/*.ogg - Sound effects
+
+### Dependencies
+- draco_decoder_gltf.wasm - Draco decoder
+- draco_wasm_wrapper_gltf.js - Draco wrapper
+
+## Modifications for Local Play
+
+Original index.html had defer attributes on scripts causing initialization issues.
+Modified version includes:
+1. Mock PokiSDK and GGEMU interfaces
+2. Direct bundle.js loading without defer
+3. Simplified configuration
+
+## Testing
+
+To test locally:
+```bash
+cd templerun/old
+python -m http.server 8767
+# Open http://localhost:8767/index.html
+```
+
+The game should load with:
+- Babylon.js initialized ✅
+- Canvas created (1280x720) ✅
+- 3D models loading ✅
+
+Total files: 65
+GLB models: 19

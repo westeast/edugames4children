@@ -1,0 +1,13 @@
+关键差异（≤3 条，各带文件:行号，均可 grep/sed 复核）：
+
+差异1 几何镜像缺失：
+- 原版：templerun/old/bundle.js:64204（this.axisScaling = new r.Vector3(-1, 1, -1)）、64209（e.axisScaling = this.axisScaling.clone()）、64212（e.rootMesh.scaling = e.axisScaling.clone()）；池管理器同样镜像：66230、66268、66334。
+- 当前：templerun/js/trackLoader.js:161-189（createTrackPieceInstance 未施加任何 scaling）；templerun/js/track.js:272-273（仅 inst.position.set + inst.rotation.y）。
+
+差异2 旋转枢轴与接缝重叠：
+- 原版：templerun/old/bundle.js:65957-65967（_attachPiece：f = rootMesh.position + R(WorldRotationY)·lastPt；f.subtractInPlace(m.multiplyByFloats(.01,0,.01))；rotateAround(f, Axis.Y, d)）。
+- 当前：templerun/js/track.js:272-273（实例绕网格原点旋转 inst.rotation.y = worldRotationY + pieceRotRad，隐含假设 GLB 网格原点==路径起点，无 epsilon 重叠）。
+
+差异3 玩家-道路耦合：
+- 原版：templerun/old/bundle.js:64121-64130（createWorldSpline 生成稠密世界空间 trackPaths）、64131-64165（calcPointAlongTrack 玩家沿 GeneratedPath 样条推进，段耗尽即 advanceToNextPieceAndBuild）。
+- 当前：templerun/js/track.js:577-660（getWorldPositionAt 沿稀疏 SourcePath pts 折线插值）；templerun/js/track.js:369/394 回收/生成阈值用固定 TRACK.PIECE_LENGTH=30（templerun/js/config.js:7），而真实块长 5.12-32.7 不等。
