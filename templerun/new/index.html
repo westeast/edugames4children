@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>神庙逃亡 · 重写阶段三（视觉与性能）</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; height: 100%; background: #0d0a1f; }
+  #app { width: 100vw; height: 100vh; display: block; }
+  #fps-hud {
+    position: fixed; top: 12px; right: 12px; z-index: 10;
+    font-family: ui-monospace, monospace; color: #9fe8a8; font-size: 13px;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6); pointer-events: none;
+    background: rgba(10,8,24,.45); padding: 4px 10px; border-radius: 8px;
+  }
+  #hud {
+    position: fixed; top: 12px; left: 12px; z-index: 10;
+    font-family: system-ui, sans-serif; color: #ffd97a; font-size: 14px;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6); pointer-events: none; line-height: 1.7;
+  }
+  #hud .tag { opacity: .7; font-size: 11px; }
+  #hud b { color: #fff; font-variant-numeric: tabular-nums; }
+  /* ---- game over overlay ---- */
+  #overlay {
+    position: fixed; inset: 0; z-index: 20; display: none;
+    align-items: center; justify-content: center; flex-direction: column;
+    background: rgba(8,5,20,.72); backdrop-filter: blur(2px);
+    font-family: system-ui, sans-serif; color: #ffe7ad; text-align: center;
+  }
+  #overlay.show { display: flex; }
+  #overlay h1 { font-size: 34px; margin: 0 0 8px; letter-spacing: 2px; }
+  #overlay p { font-size: 16px; margin: 0 0 22px; }
+  #restart-btn {
+    font-size: 17px; padding: 12px 30px; border: 0; border-radius: 10px; cursor: pointer;
+    background: linear-gradient(180deg,#ffcf5c,#e0a13a); color: #2a1c05; font-weight: 700;
+    box-shadow: 0 4px 14px rgba(0,0,0,.4); transition: transform .08s ease;
+  }
+  #restart-btn:active { transform: scale(.96); }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="fps-hud">FPS <b id="fps">--</b></div>
+<div id="hud">
+  <span class="tag">T-57 Phase-3 · score/dist/fps live</span><br>
+  SCORE <b id="score">0</b> &nbsp;·&nbsp; DIST <b id="dist">0.0</b>m<br>
+  ← → lane &nbsp;|&nbsp; ↑ jump &nbsp;|&nbsp; ↓ slide
+</div>
+<canvas id="app"></canvas>
+<div id="overlay">
+  <h1>GAME OVER</h1>
+  <p>得分 <b id="final-score">0</b></p>
+  <button id="restart-btn">再来一局 ↻</button>
+</div>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
