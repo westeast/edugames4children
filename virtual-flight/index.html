@@ -55,6 +55,10 @@
             <button type="button" data-aircraft="j20">歼-20</button>
             <button type="button" data-aircraft="j16">歼-16</button>
           </div>
+          <div id="airlinerTabs" class="seg seg-fighters hidden">
+            <button type="button" data-aircraft="airliner">四发涡桨客机</button>
+            <button type="button" data-aircraft="c919">🇨🇳 C919</button>
+          </div>
           <div class="picked-row">
             <div>
               <div id="pickedName" class="picked-name">F-35B</div>
@@ -152,6 +156,7 @@
 
       <div class="hud-top-right">
         <button id="viewBtn" type="button" class="hud-btn view-btn">视角 <small>②</small></button>
+        <button id="btnReverse" type="button" class="hud-btn reverse-btn hidden" title="反桨（地面模式）">🔒 反桨</button>
         <button id="hudTime" type="button" class="hud-btn" title="昼夜切换">☀️</button>
         <button id="hudRain" type="button" class="hud-btn" title="天气切换">🌤️</button>
         <button id="hudMusic" type="button" class="hud-btn" title="音乐">🎵</button>
@@ -201,6 +206,7 @@
       <div class="action-cluster">
         <button id="btnTakeoff" type="button" class="action-btn takeoff hidden">起飞</button>
         <button id="btnVtol" type="button" class="action-btn vtol hidden">VTOL<small>长按</small></button>
+        <button id="btnGear" type="button" class="action-btn gear hidden">放下起落架</button>
         <button id="btnFire" type="button" class="action-btn fire">导弹<small>①</small></button>
       </div>
     </div>
@@ -241,6 +247,26 @@
           <button id="restartBtn" type="button" class="ghost-btn">重新开始</button>
           <button id="exitBtn" type="button" class="ghost-btn">返回菜单</button>
         </div>
+      </div>
+    </div>
+
+    <!-- C919 模拟飞行课堂（全屏居中提示 + 小视频） -->
+    <div id="c919Modal" class="overlay hidden c919-overlay">
+      <div class="overlay-card c919-card">
+        <h2 class="c919-title">🎓 模拟飞行 · C919 模拟飞行课堂</h2>
+        <div class="c919-body">
+          <div class="c919-video-wrap">
+            <canvas id="c919Video" width="560" height="315"></canvas>
+            <span class="c919-video-tag">📺 小视频 · 循环播放</span>
+          </div>
+          <div class="c919-text">
+            <p><b>① 认识 C919：</b>C919（逗号 9 = 长久）是中国商飞研制的喷气式干线客机，单通道、158~192 座，最大航程约 4000~5500 公里，配 LEAP-1C 发动机，机翼采用超临界设计，省油又平稳。</p>
+            <p><b>② 起飞流程：</b>把油门缓慢推到起飞功率 → 沿跑道滑跑加速 → 速度到达 V2 后柔和向后拉杆抬前轮 → 离地保持正上升率 → 收起落架。</p>
+            <p><b>③ 地面模式与反桨：</b>只有<b>放下起落架并接地</b>后才能开反桨！反桨让螺旋桨/风扇反转，把空气向前推，帮助飞机快速减速。<b class="danger-text">空中打开反桨 = 机头垂直向下失控坠毁（不翻滚直接砸下来）！</b></p>
+            <p><b>④ 操纵要点：</b>客机稳定性最高但转弯半径大，只能轻轻倾斜；方向舵用于地面滑行转向；燃油有限，别一直满油门。</p>
+          </div>
+        </div>
+        <button id="c919Ok" type="button" class="primary-btn c919-ok">确定 — 我学会了，起飞！</button>
       </div>
     </div>
 

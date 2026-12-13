@@ -303,28 +303,116 @@ function addF35BExtras(holder, spec) {
   ud.vtolGlow = glow;
 }
 
-function addPropeller(holder, spec) {
-  const L = spec.targetLength;
+// 单个螺旋桨组：黑色桨叶 + 白色尖顶整流锥（用户需求配色）
+function buildPropAssembly(bladeCount, bladeLen, hubScale) {
   const prop = new THREE.Group();
-  prop.position.set(0, 0, -L * 0.5 + 0.15);
-  const bladeMat = new THREE.MeshStandardMaterial({ color: '#2c2f33', roughness: 0.65, metalness: 0.3 });
-  for (let i = 0; i < 3; i++) {
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.13, 2.1, 0.06), bladeMat);
-    blade.position.y = 1.0;
+  const bladeMat = new THREE.MeshStandardMaterial({ color: '#1b1d20', roughness: 0.55, metalness: 0.25 });
+  for (let i = 0; i < bladeCount; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16 * hubScale, bladeLen, 0.07 * hubScale), bladeMat);
+    blade.position.y = bladeLen * 0.5;
+    // 桨叶扭角，让旋转更有"呼呼"的体积感
+    blade.rotation.y = 0.35;
     const arm = new THREE.Group();
-    arm.rotation.z = (i / 3) * Math.PI * 2;
+    arm.rotation.z = (i / bladeCount) * Math.PI * 2;
     arm.add(blade);
     prop.add(arm);
   }
   const spinner = new THREE.Mesh(
-    new THREE.ConeGeometry(0.24, 0.6, 12),
-    new THREE.MeshStandardMaterial({ color: '#d8d8d8', roughness: 0.35, metalness: 0.7 })
+    new THREE.ConeGeometry(0.3 * hubScale, 0.75 * hubScale, 14),
+    new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.3, metalness: 0.55 })
   );
-  spinner.rotation.x = -Math.PI / 2;
-  spinner.position.z = -0.2;
+  spinner.rotation.x = -Math.PI / 2;   // 锥尖朝机头方向(-Z)——白色尖顶
+  spinner.position.z = -0.3 * hubScale;
   prop.add(spinner);
+  return prop;
+}
+
+// 发动机短舱吊挂：把螺旋桨挂在机翼下的 nacelle 位置
+function mountEngineProp(holder, spec, pos, scaleMul) {
+  const L = spec.targetLength;
+  const turboProps = spec.turboProps || 0;
+  const blades = turboProps >= 4 ? 4 : 3;
+  const bladeLen = (turboProps >= 4 ? 2.6 : 2.1) * scaleMul;
+  const hub = (turboProps >= 4 ? 1.15 : 1.0) * scaleMul;
+  const prop = buildPropAssembly(blades, bladeLen, hub);
+  prop.position.copy(pos);
   holder.add(prop);
-  holder.userData.propeller = prop;
+  return prop;
+}
+
+function addPropeller(holder, spec) {
+  const L = spec.targetLength;
+  if (spec.turboProps === 4) {
+    // 四发涡桨客机：机翼下左右各两台（前后错列），全部可见、呼呼转
+    const props = [];
+    const spots = [
+      [-0.155, -0.085, -0.115],   // 左外发动机（机翼前缘附近）
+      [-0.30, -0.085, -0.045],    // 左内发动机
+      [0.155, -0.085, -0.115],    // 右外
+      [0.30, -0.085, -0.045]      // 右内
+    ];
+    for (const s of spots) {
+      props.push(mountEngineProp(holder, spec, new THREE.Vector3(s[0] * L, s[1] * L, s[2] * L), 1));
+    }
+    holder.userData.propellers = props;
+    holder.userData.propeller = props[0];   // 兼容旧引用
+  } else if (spec.turboProps === 2) {
+    // C919：双发大风扇吊舱，程序化短舱 + 黑桨叶白尖顶
+    const props = [];
+    for (const s of [-1, 1]) {
+      const nacelle = new THREE.Mesh(
+        new THREE.CylinderGeometry(L * 0.052, L * 0.045, L * 0.16, 16),
+        new THREE.MeshStandardMaterial({ color: '#e9edf2', roughness: 0.35, metalness: 0.4 })
+      );
+      nacelle.rotation.x = Math.PI / 2;
+      nacelle.position.set(s * L * 0.17, -L * 0.075, -L * 0.05);
+      holder.add(nacelle);
+      const prop = buildPropAssembly(6, L * 0.055, L * 0.055 / 0.3);
+      prop.position.set(s * L * 0.17, -L * 0.075, -L * 0.05 - L * 0.085);
+      holder.add(prop);
+      props.push(prop);
+    }
+    holder.userData.propellers = props;
+    holder.userData.propeller = props[0];
+  } else {
+    // 螺旋桨飞机（塞斯纳）：机头一个三叶桨
+    const prop = buildPropAssembly(3, 2.1, 1);
+    prop.position.set(0, 0, -L * 0.5 + 0.15);
+    holder.add(prop);
+    holder.userData.propeller = prop;
+  }
+}
+
+// 程序化起落架：前起 + 左右主起，默认收起（scale≈0），放下时伸出
+function addLandingGear(holder, spec) {
+  const L = spec.targetLength;
+  const gearGroup = new THREE.Group();
+  const strutMat = new THREE.MeshStandardMaterial({ color: '#5a6068', roughness: 0.4, metalness: 0.7 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: '#17181a', roughness: 0.85, metalness: 0.1 });
+
+  function wheelAssembly(x, y, z, w, r) {
+    const g = new THREE.Group();
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.22, r * 0.22, y * 2 + r, 8), strutMat);
+    strut.position.y = -(y + r * 0.5);
+    g.add(strut);
+    for (const s of [-1, 1]) {
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 12), tireMat);
+      tire.rotation.z = Math.PI / 2;
+      tire.position.set(s * w * 0.9, -(y * 2 + r * 0.2), 0);
+      g.add(tire);
+    }
+    g.position.set(x, y, z);
+    return g;
+  }
+
+  const nose = wheelAssembly(0, -L * 0.055, -L * 0.3, L * 0.018, L * 0.03);
+  const leftMain = wheelAssembly(-L * 0.09, -L * 0.06, L * 0.02, L * 0.03, L * 0.045);
+  const rightMain = wheelAssembly(L * 0.09, -L * 0.06, L * 0.02, L * 0.03, L * 0.045);
+  gearGroup.add(nose, leftMain, rightMain);
+  gearGroup.scale.setScalar(0.001);   // 收起状态
+  gearGroup.visible = false;
+  holder.add(gearGroup);
+  holder.userData.gearGroup = gearGroup;
 }
 
 export function createAircraftInstance(spec) {
@@ -354,6 +442,8 @@ export function createAircraftInstance(spec) {
   holder.userData.length = spec.targetLength;
 
   if (spec.category === 'prop') addPropeller(holder, spec);
+  if (spec.turboProps) addPropeller(holder, spec);
+  if (spec.gearable) addLandingGear(holder, spec);
   if (spec.category === 'fighter') addFighterExtras(holder, spec);
   holder.userData.spec = spec;
   return holder;
@@ -420,6 +510,8 @@ function makeFallbackAircraft(spec) {
     const fin = new THREE.Mesh(new THREE.BoxGeometry(0.3, L * 0.15, L * 0.12), mat);
     fin.position.set(0, L * 0.1, L * 0.38);
     holder.add(fin);
+    if (spec.turboProps) addPropeller(holder, spec);
+    if (spec.gearable) addLandingGear(holder, spec);
   } else {
     // 三角翼 + 双垂尾
     const wing = new THREE.Mesh(new THREE.BoxGeometry(L * 0.75, 0.1, L * 0.3), mat);

@@ -8,8 +8,10 @@ import { preloadModels, hasModel, createAircraftInstance } from './assets.js';
 import { buildWorld, makeStars } from './world.js';
 import { latLonFromDir, isLandAt } from './earth.js';
 import {
-  createPlayer, updatePlayer, startAutoTakeoff, toggleVTOL, playerHUD
+  createPlayer, updatePlayer, startAutoTakeoff, toggleVTOL, playerHUD,
+  toggleGear as flightToggleGear, toggleReverse as flightToggleReverse
 } from './flight.js';
+import { playC919Lesson } from './c919-classroom.js';
 import { createEffects } from './effects.js';
 import { createCombat } from './combat.js';
 import { createUI } from './ui.js';
@@ -40,6 +42,9 @@ let victoryTime = 0;
 let time = 0;
 let last = performance.now();
 let rainSoundOn = false;
+// C919 课堂弹窗：每个机型每次会话只强制弹一次
+const introSeen = new Set();
+let lessonPlayer = null;
 
 const clockTarget = new THREE.Vector3();
 const camDesired = new THREE.Vector3();
@@ -254,8 +259,9 @@ function updateMenuCamera(dt) {
   camera.up.copy(b.up);
   camLook.copy(p).addScaledVector(b.up, 1.1);
   camera.lookAt(camLook);
-  const prop = menuPlayer.object.userData.propeller;
-  if (prop) prop.rotation.z += dt * 1.6;
+  const ud = menuPlayer.object.userData;
+  if (ud.propellers) for (const p of ud.propellers) p.rotation.z += dt * 1.6;
+  else if (ud.propeller) ud.propeller.rotation.z += dt * 1.6;
 }
 
 // ---------- 相机 ----------
@@ -482,6 +488,58 @@ function onVtolToggle() {
   enterVtol(!player.vtol);
 }
 
+// ---------- C919 模拟飞行课堂弹窗 ----------
+function stopLesson() {
+  if (lessonPlayer) { lessonPlayer.stop(); lessonPlayer = null; }
+}
+
+function showC919Intro(onDone) {
+  const modal = document.getElementById('c919Modal');
+  const canvas = document.getElementById('c919Video');
+  const okBtn = document.getElementById('c919Ok');
+  modal.classList.remove('hidden');
+  stopLesson();
+  lessonPlayer = playC919Lesson(canvas);
+  audio.play('click');
+  function close() {
+    okBtn.removeEventListener('click', close);
+    modal.classList.add('hidden');
+    stopLesson();
+    onDone?.();
+  }
+  okBtn.addEventListener('click', close);
+}
+
+// ---------- 起落架 / 反桨（任务二、三） ----------
+function doGear() {
+  if (phase !== 'flying' || !player || player.crashed) return;
+  // 在空中不允许收起落架（游戏检测你在空中）；接地后才能收轮
+  if (player.gearDeployed && !player.onGround) {
+    ui.toast('在空中不能收起落架！先平稳接地', 'danger', 2200);
+    return;
+  }
+  const deployed = flightToggleGear(player, callbacks);
+  if (deployed) {
+    ui.toast('起落架已放下 · 接地后可开反桨减速', 'good', 2600);
+  } else {
+    ui.toast('起落架已收起 · 反桨重新锁定', '', 2000);
+  }
+  audio.play('click');
+}
+
+function doReverseToggle() {
+  if (phase !== 'flying' || !player || player.crashed) return;
+  const res = flightToggleReverse(player, world, callbacks);
+  if (res.reason === 'no-gear') {
+    ui.toast('⚠️ 未放起落架不能开反桨！游戏检测到你在空中——先点右下角「放下起落架」并接地', 'danger', 3600);
+  } else if (res.reason === 'on') {
+    ui.toast('🌀 反桨开启：螺旋桨把空气向前推，飞机快速减速', 'good', 2400);
+  } else if (res.reason === 'off') {
+    ui.toast('反桨已关闭', '', 1600);
+  }
+  // res.crashed 时 fail() → onCrash('reverse-crash') 已在 flight.js 内触发
+}
+
 // ---------- 阶段 ----------
 function setPhase(p) {
   phase = p;
@@ -531,7 +589,14 @@ function startFlight() {
   crashTimer = 0;
   crashShake = 0;
   victoryTime = 0;
-  setPhase('flying');
+  // C919：每次会话首次进入弹全屏教学课堂，点「确定」后才真正起飞
+  if (state.aircraft === 'c919' && !introSeen.has('c919')) {
+    introSeen.add('c919');
+    setPhase('modal');
+    showC919Intro(() => beginFlight());
+  } else {
+    beginFlight();
+  }
   updateCamera(1);
   updateHUD();
   audio.startEngine();
@@ -541,6 +606,10 @@ function startFlight() {
       ? '推油门滑跑，点「起飞」自动拉起'
       : '把油门推满，达到速度后向后拉摇杆起飞';
   ui.toast(tip, '', 3300);
+}
+
+function beginFlight() {
+  setPhase('flying');
 }
 
 function restartFlight() {
@@ -608,6 +677,7 @@ function crashReasonText(reason) {
     case 'missile': return '被敌方导弹击中，飞行员跳伞成功！';
     case 'water': return '飞机落入水中，救援队马上到！';
     case 'fuel': return '燃油耗尽，飞机迫降了。';
+    case 'reverse-crash': return '空中打开反桨（地面模式），机头垂直向下失控坠毁！记住：反桨只能落地后在地面用。';
     default: return '飞机撞到了地面，再来一次吧！';
   }
 }
@@ -811,6 +881,8 @@ function initUI() {
     onTakeoff: () => doTakeoff(),
     onVtol: (on) => enterVtol(on),
     onVtolToggle: () => onVtolToggle(),
+    onGear: () => doGear(),
+    onReverseToggle: () => doReverseToggle(),
     onPause: () => {
       if (phase === 'flying') pauseGame();
       else if (phase === 'paused') resumeGame();
@@ -915,7 +987,16 @@ function installDebug() {
         camBehindDot,
         aircraftRollDeg: p ? (p.bank * 180) / Math.PI : 0,
         cameraForward: camera.getWorldDirection(new THREE.Vector3()).toArray(),
-        aircraftForward: fwd ? fwd.toArray() : null
+        aircraftForward: fwd ? fwd.toArray() : null,
+        // ---- 起落架 / 反桨调试字段 ----
+        canToggleGear: p ? !!p.spec.gearable : false,
+        gearDeployed: p ? p.gearDeployed : false,
+        reverseUnlocked: p ? (p.gearDeployed && !p.crashed) : false,
+        reverseActive: p ? p.reverseActive : false,
+        reverseCrashed: p ? p.reverseCrashed : false,
+        propellerCount: p || menuPlayer ? (p?.object.userData.propellers?.length ?? (p?.object.userData.propeller ? 1 : 0)) : 0,
+        gearVisible: !!(p && p.object.userData.gearGroup && p.object.userData.gearGroup.visible),
+        c919ModalVisible: !document.getElementById('c919Modal').classList.contains('hidden')
       };
     },
     setAircraft(key) {
@@ -988,6 +1069,13 @@ function installDebug() {
     },
     enterVTOL() { enterVtol(true); return true; },
     exitVTOL() { enterVtol(false); return true; },
+    toggleGear() { doGear(); return player ? player.gearDeployed : false; },
+    toggleReverse() { doReverseToggle(); return player ? { reverseActive: player.reverseActive, crashed: player.crashed } : null; },
+    closeC919Intro() {
+      const modal = document.getElementById('c919Modal');
+      if (!modal.classList.contains('hidden')) document.getElementById('c919Ok').click();
+      return true;
+    },
     crashNow() {
       if (!player) return false;
       if (phase === 'flying') handlePlayerCrash('crash');

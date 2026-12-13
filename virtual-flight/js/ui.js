@@ -65,7 +65,10 @@ export function createUI(state, handlers) {
     joystick: $('#joystick'), joyStick: $('#joyStick'),
     joyBtn1: $('#joyBtn1'), joyBtn2: $('#joyBtn2'), joyBtn3: $('#joyBtn3'), joyBtn4: $('#joyBtn4'),
     throttle: $('#throttle'), throttleFill: $('#throttleFill'), throttleKnob: $('#throttleKnob'), throttleValue: $('#throttleValue'),
-    btnFire: $('#btnFire'), btnTakeoff: $('#btnTakeoff'), btnVtol: $('#btnVtol')
+    btnFire: $('#btnFire'), btnTakeoff: $('#btnTakeoff'), btnVtol: $('#btnVtol'),
+    btnGear: $('#btnGear'), btnReverse: $('#btnReverse'),
+    airlinerTabs: $('#airlinerTabs'),
+    c919Modal: $('#c919Modal'), c919Video: $('#c919Video'), c919Ok: $('#c919Ok')
   };
 
   // ---------------- 菜单渲染 ----------------
@@ -93,6 +96,11 @@ export function createUI(state, handlers) {
     }
     el.fighterTabs.classList.toggle('hidden', cat !== 'fighter');
     for (const b of el.fighterTabs.querySelectorAll('button')) {
+      b.classList.toggle('active', b.dataset.aircraft === state.aircraft);
+    }
+    // 民航分类下显示 波音客机 / C919 子选项
+    el.airlinerTabs.classList.toggle('hidden', cat !== 'airliner');
+    for (const b of el.airlinerTabs.querySelectorAll('button')) {
       b.classList.toggle('active', b.dataset.aircraft === state.aircraft);
     }
     for (const b of el.modeTabs.querySelectorAll('button')) {
@@ -142,6 +150,14 @@ export function createUI(state, handlers) {
   });
 
   el.fighterTabs.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-aircraft]');
+    if (!b) return;
+    handlers.onSelectAircraft(b.dataset.aircraft);
+    audio.play('click');
+  });
+
+  // 民航子选项：波音四发涡桨客机 / C919
+  el.airlinerTabs.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-aircraft]');
     if (!b) return;
     handlers.onSelectAircraft(b.dataset.aircraft);
@@ -356,6 +372,9 @@ export function createUI(state, handlers) {
     handlers.onTakeoff();
     audio.play('click');
   });
+  el.btnGear.addEventListener('click', () => { handlers.onGear?.(); audio.play('click'); });
+  el.btnReverse.addEventListener('click', () => { handlers.onReverseToggle?.(); audio.play('click'); });
+  el.c919Ok.addEventListener('click', () => { el.c919Modal.classList.add('hidden'); });
 
   let vtolDownAt = 0;
   let vtolTimer = null;
@@ -418,11 +437,11 @@ export function createUI(state, handlers) {
     if (!inputEnabled) return;
     if (code === 'Space') handlers.onFire();
     else if (code === 'KeyV') doViewChange();
-    else if (code === 'KeyG') handlers.onTakeoff();
+    else if (code === 'KeyG') handlers.onGear ? handlers.onGear() : handlers.onTakeoff();
+    else if (code === 'KeyR') handlers.onReverseToggle ? handlers.onReverseToggle() : handlers.onRestart();
     else if (code === 'KeyT') handlers.onVtolToggle();
     else if (code === 'KeyM') handlers.onMusicToggle();
     else if (code === 'Escape' || code === 'KeyP') handlers.onPause();
-    else if (code === 'KeyR') handlers.onRestart();
   });
 
   window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -465,6 +484,20 @@ export function createUI(state, handlers) {
     el.btnVtol.classList.toggle('active', !!d.vtol);
     el.btnTakeoff.classList.toggle('hidden', !d.canTakeoff);
     el.btnFire.classList.toggle('hidden', !d.hasMissiles);
+
+    // 任务三：非战斗机的「放下起落架」按钮（右下角动作区）；任务二：右上角反桨控件
+    const showGear = !!d.canToggleGear && !d.crashed;
+    el.btnGear.classList.toggle('hidden', !showGear);
+    text(el.btnGear, d.gearDeployed ? '收起起落架' : '放下起落架');
+    el.btnReverse.classList.toggle('hidden', !showGear);
+    const revLocked = !d.reverseUnlocked;
+    el.btnReverse.classList.toggle('locked', revLocked);
+    el.btnReverse.classList.toggle('active', !!d.reverseActive);
+    const revLabel = revLocked ? '🔒 反桨' : (d.reverseActive ? '🌀 反桨中' : '反桨');
+    if (lastHud[el.btnReverse.id] !== revLabel) {
+      lastHud[el.btnReverse.id] = revLabel;
+      el.btnReverse.textContent = revLabel;
+    }
 
     el.hudTime.textContent = state.time === 'night' ? '🌙' : '☀️';
     el.hudRain.textContent = state.rain ? '🌧️' : '🌤️';

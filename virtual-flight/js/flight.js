@@ -112,7 +112,12 @@ export function createPlayer(spec, world, scene) {
     gForce: 1,
     distanceTravelled: 0,
     lastPos: new THREE.Vector3(),
-    started: false
+    started: false,
+    // ---- 起落架 / 反桨（地面模式）状态机 ----
+    gearDeployed: false,     // 任务三：按下右下角按钮放下起落架
+    gearShown: 0,            // 0..1 伸出动画进度
+    reverseActive: false,    // 任务二：地面模式下螺旋桨反转推空气向前减速
+    reverseCrashed: false    // 空中开反桨 → 垂直低头失控坠毁标记
   };
 
   object.position.copy(startDir).multiplyScalar(surface.h + halfHeight + 0.14);
@@ -142,6 +147,10 @@ export function placePlayerAtSpawn(player, world) {
   player.fuel = player.spec.fuelMax;
   player.missiles = player.spec.missiles;
   player.missileCooldown = 0;
+  player.gearDeployed = false;
+  player.gearShown = 0;
+  player.reverseActive = false;
+  player.reverseCrashed = false;
   player.lastPos.copy(player.object.position);
 }
 
@@ -155,6 +164,68 @@ export function toggleVTOL(player) {
     player.airborne = true;
   }
   return player.vtol;
+}
+
+// ---- 起落架 / 反桨（地面模式）----
+
+// 任务三：非战斗机可放下/收起起落架。空中也能放（这是解锁反桨的前提）。
+export function toggleGear(player, callbacks = {}) {
+  if (!player.spec.gearable || player.crashed) return false;
+  player.gearDeployed = !player.gearDeployed;
+  if (player.gearDeployed) {
+    callbacks.onGear?.(true);
+  } else {
+    // 收轮时若正开着反桨，一并关闭
+    if (player.reverseActive) player.reverseActive = false;
+    callbacks.onGear?.(false);
+  }
+  return player.gearDeployed;
+}
+
+// 强制机头垂直向下、滚转清零（用户要求：只低头，不翻滚）
+// three.js 约定机头本地朝 -Z；物体世界 forward = M·(0,0,-1) = -(矩阵第三列 Z)。
+// 要让 forward = 垂直向下(-localUp)，需 Z 列 = +localUp，且基必须右手正交(det=+1)：X×Y=Z。
+function forceNoseDown(player, world) {
+  const pos = player.object.position;
+  const q = player.object.quaternion;
+  const localUp = pos.clone().normalize();
+  // 水平右向：优先用地理东向去掉竖直分量；退化时退回机体右向
+  let right = world.basisAt(pos).east.clone();
+  right.addScaledVector(localUp, -right.dot(localUp));
+  if (right.lengthSq() < 1e-6) {
+    right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    right.addScaledVector(localUp, -right.dot(localUp));
+  }
+  right.normalize();
+  // 右手正交基：X=right, Y=? , Z=localUp，满足 X×Y=Z → Y = Z×X = localUp×right
+  const yAxis = new THREE.Vector3().crossVectors(localUp, right).normalize();
+  const zAxis = localUp.clone();                       // 第三列 = 朝上 → forward=-Z=向下 ✓
+  const m = new THREE.Matrix4().makeBasis(right, yAxis, zAxis);
+  q.setFromRotationMatrix(m);
+}
+
+/**
+ * 任务二：切换反桨（地面模式）。
+ * 返回 {ok, crashed, reason}
+ * - 未放起落架 → 拒绝（游戏检测你在空中，不能解锁反桨）
+ * - 在地面且已放起落架 → 开启反桨，螺旋桨反转把空气向前推，飞机减速
+ * - 在空中开反桨 → 立即机头垂直向下失控坠毁（不翻滚）
+ */
+export function toggleReverse(player, world, callbacks = {}) {
+  if (!player.spec.gearable || player.crashed) return { ok: false, crashed: false, reason: 'locked' };
+  if (!player.gearDeployed) return { ok: false, crashed: false, reason: 'no-gear' };
+  const airborneNow = !player.onGround && player.altitude > 1.2;
+  if (airborneNow) {
+    // —— 空中打开地面模式/反桨：立刻垂直低头失控坠机 ——
+    player.reverseActive = true;
+    player.reverseCrashed = true;
+    forceNoseDown(player, world);
+    fail(player, 'reverse-crash', callbacks);
+    return { ok: false, crashed: true, reason: 'crash' };
+  }
+  player.reverseActive = !player.reverseActive;
+  callbacks.onReverse?.(player.reverseActive);
+  return { ok: true, crashed: false, reason: player.reverseActive ? 'on' : 'off' };
 }
 
 export function startAutoTakeoff(player) {
@@ -180,8 +251,22 @@ function fail(player, reason, callbacks) {
 
 function updateVisuals(player, dt, input) {
   const ud = player.object.userData;
-  if (ud.propeller) {
-    ud.propeller.rotation.z += dt * (player.engineOn ? 8 + player.throttle * 34 : 0);
+  if (ud.propellers) {
+    // 反桨时螺旋桨反向高速旋转（把空气向前推），平时随油门"呼呼转"
+    const dir = player.reverseActive ? -1 : 1;
+    const spin = dt * dir * (player.engineOn ? 8 + player.throttle * 34 : 0);
+    for (const p of ud.propellers) p.rotation.z += spin;
+  } else if (ud.propeller) {
+    const dir = player.reverseActive ? -1 : 1;
+    ud.propeller.rotation.z += dt * dir * (player.engineOn ? 8 + player.throttle * 34 : 0);
+  }
+  if (ud.gearGroup) {
+    // 起落架伸出/收起动画
+    const target = player.gearDeployed ? 1 : 0;
+    player.gearShown = damp(player.gearShown, target, 6, dt);
+    const s = Math.max(0.001, player.gearShown);
+    ud.gearGroup.visible = player.gearShown > 0.02;
+    ud.gearGroup.scale.setScalar(s);
   }
   if (ud.elevators) {
     const p = clamp(player.pitchInput, -1, 1);
@@ -312,8 +397,11 @@ export function updatePlayer(player, input, world, dt, callbacks = {}) {
   } else if (player.onGround && !player.autoTakeoff) {
     // ---------- 地面滑跑 ----------
     localUp = pos.clone().normalize();
-    const speedTarget = player.engineOn ? player.throttle * Math.min(spec.maxSpeed, spec.takeoffSpeed * 1.45) : 0;
-    const rate = player.throttle > 0.02 ? (spec.category === 'fighter' ? 1.9 : 0.8) : 2.4;
+    const speedTarget = player.engineOn && !player.reverseActive
+      ? player.throttle * Math.min(spec.maxSpeed, spec.takeoffSpeed * 1.45)
+      : 0;
+    // 反桨（地面模式）：螺旋桨把空气向前推，飞机快速减速直到停下
+    const rate = player.reverseActive ? 3.2 : (player.throttle > 0.02 ? (spec.category === 'fighter' ? 1.9 : 0.8) : 2.4);
     player.speed = damp(player.speed, speedTarget, rate, dt);
     player.verticalSpeed = 0;
 
@@ -448,6 +536,10 @@ export function playerHUD(player) {
     crashed: player.crashed,
     missiles: player.missiles,
     autoTakeoff: !!player.autoTakeoff,
-    engineOn: player.engineOn
+    engineOn: player.engineOn,
+    canToggleGear: !!player.spec.gearable,
+    gearDeployed: player.gearDeployed,
+    reverseUnlocked: player.gearDeployed && !player.crashed,
+    reverseActive: player.reverseActive
   };
 }

@@ -11,6 +11,7 @@ export const AIRCRAFT = {
     rotY: -Math.PI / 2,          // 原模型机头朝 -X
     targetLength: 11,
     halfHeight: 1.35,
+    gearable: true,              // 螺桨飞机也有起落架/反桨系统（任务三）
     cockpit: [0, 0.85, -1.2],
     maxSpeed: 55,
     stall: 17,
@@ -32,13 +33,15 @@ export const AIRCRAFT = {
   },
   airliner: {
     id: 'airliner',
-    name: '民航客机',
-    sub: '波音 747 · 平稳远航',
+    name: '四发涡桨客机',
+    sub: '螺桨发动机 · 呼呼转',
     category: 'airliner',
     model: 'airplane',
     rotY: -Math.PI / 2,
     targetLength: 62,
     halfHeight: 6.2,
+    turboProps: 4,                 // 机翼下挂 4 组旋转螺旋桨（黑桨叶 + 白尖顶）
+    gearable: true,               // 可放起落架 → 解锁反桨/地面模式
     cockpit: [0, 2.8, -6],
     maxSpeed: 190,
     stall: 48,
@@ -56,7 +59,37 @@ export const AIRCRAFT = {
     vtol: false,
     autoTakeoff: null,
     color: '#f7f7fa',
-    desc: '稳定性最高，只能轻轻倾斜，转弯要绕一大圈，不能翻滚。'
+    desc: '四台螺桨发动机呼呼转！稳定性最高，只能轻轻倾斜，转弯要绕一大圈。空中开反桨会失控坠毁。'
+  },
+  c919: {
+    id: 'c919',
+    name: 'C919 大飞机',
+    sub: '国产喷气客机 · 教学课堂',
+    category: 'airliner',
+    model: 'airplane',
+    rotY: Math.PI / 2,            // 镜像朝向，与波音客机区分
+    targetLength: 60,
+    halfHeight: 6.0,
+    turboProps: 2,                 // C919 是双发涡扇——用程序化短舱风扇表现"发动机在转"
+    gearable: true,
+    cockpit: [0, 2.8, -6],
+    maxSpeed: 185,
+    stall: 48,
+    takeoffSpeed: 62,
+    accel: 7,
+    decel: 5,
+    pitchRate: 0.38,
+    rollRate: 0.32,
+    maxTurn: 0.28,
+    bankLimit: 0.38,
+    autoLevel: 2.2,
+    fuelMax: 100,
+    fuelBurn: 0.1,
+    missiles: 0,
+    vtol: false,
+    autoTakeoff: null,
+    color: '#ffffff',
+    desc: '中国商飞 C919：进入前先看全屏课堂视频，学会再飞！大小与客机相当，可 360° 观看。'
   },
   f35b: {
     id: 'f35b',
@@ -144,7 +177,7 @@ export const AIRCRAFT = {
   }
 };
 
-export const AIRCRAFT_ORDER = ['prop', 'airliner', 'f35b', 'j20', 'j16'];
+export const AIRCRAFT_ORDER = ['prop', 'airliner', 'c919', 'f35b', 'j20', 'j16'];
 export const FIGHTERS = ['f35b', 'j20', 'j16'];
 
 export const MAPS = {
