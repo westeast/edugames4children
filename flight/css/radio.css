@@ -1,0 +1,25 @@
+.radio-open, #radio button, #radio select {
+  font: inherit; color: #dcfaff; background: #163c54; border: 1px solid #6fceef75;
+  padding: 8px 12px; border-radius: 10px; cursor: pointer;
+}
+.radio-open { font-size: 13px; white-space: nowrap; }
+#radio { box-sizing: border-box; width: min(520px,94vw); max-height: 90dvh; margin: auto; padding: 22px;
+  background: #0d2337; border: 1px solid #66cfea66; border-radius: 20px;
+  color: #edf9ff; line-height: 1.55; overflow: auto; }
+#radio::backdrop { background: #031120c9; }
+#radio form { float: right; }
+#radio p { margin: 8px 0; }
+#radio h2 { margin-bottom: 10px; }
+#radio select { width: 100%; }
+#radioHint { color: #ffe2a1; min-height: 3em; }
+#radio button:disabled { opacity: .45; cursor: default; }
+#radio #radioUse:enabled { background: #7ce9ce; color: #06283a; }
+#radio footer { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+#radio a { color: #91dcff; }
+#radioAxes { max-height: 26vh; overflow: auto; margin: 12px 0; font-variant-numeric: tabular-nums; }
+#radioAxes div { display: grid; grid-template-columns: 6em 1fr 4em; align-items: center; }
+#radioAxes meter { width: 100%; }
+#radioAxes output { text-align: right; }
+#radioNotice { position: fixed; top: 23%; left: 50%; transform: translateX(-50%); z-index: 25;
+  max-width: calc(100vw - 24px); width: max-content; text-align: center;
+  background: #102336ee; color: #ffdf96; border-radius: 12px; padding: 10px 16px; pointer-events: none; }

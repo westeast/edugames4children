@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FPV 穿越机 · 飞行训练场</title>
+<link rel="stylesheet" href="css/fpv.css?v=20261227">
+<link rel="stylesheet" href="css/radio.css?v=20261227">
+<script type="importmap">
+{"imports":{
+  "three":"https://unpkg.com/three@0.160.0/build/three.module.js",
+  "./js/radio.js":"./js/radio.js?v=20261227",
+  "./js/fpv-field.js":"./js/fpv-field.js?v=20261227",
+  "./js/fpv-physics.js":"./js/fpv-physics.js?v=20261227"
+}}
+</script>
+</head>
+<body>
+<header>
+  <a href="./">‹ 航拍模式</a>
+  <strong>FPV <span id="modeLabel">ANGLE</span></strong>
+  <button id="pause" disabled>暂停</button>
+</header>
+<div id="osd">
+  <div class="meter"><b id="height">0.0</b> m<br>离地高度</div>
+  <div id="reticle"></div>
+  <div class="meter"><b id="speed">0.0</b> m/s<br>速度</div>
+</div>
+<div id="course"></div>
+<div id="bottom">
+  <div>油门 <b id="power">0%</b> <meter id="bar" max="1"></meter></div>
+  <div id="tip">正在生成地形…</div>
+  <div id="clock">00:00.0</div>
+</div>
+<section id="panel" aria-labelledby="title">
+  <div class="eyebrow">FPV &nbsp; / &nbsp; 四轴飞行训练</div>
+  <h1 id="title">穿越机训练场</h1>
+  <p id="status" role="status">连接 T20 后拨动摇杆，或直接用键盘试飞。</p>
+  <div class="row" id="maps">
+    <a href="?map=field" id="field">穿环训练</a>
+    <a href="?map=mountain" id="mountain">山地自由飞</a>
+  </div>
+  <div class="row">
+    <button id="angle" aria-pressed="true">Angle 自稳</button>
+    <button id="acro" aria-pressed="false">Acro 手动</button>
+  </div>
+  <p id="lesson">松开右杆会自动回平。轻推油门离地，保持高度后小幅前推右杆。</p>
+  <button class="radio-open" id="setup">USB 遥控器 · T20</button>
+  <div id="source">键盘 · W / S 油门，A / D 转向，方向键俯仰和横滚</div>
+  <div class="row">
+    <button id="start" disabled>加载中…</button>
+    <button id="restart" hidden>回起点</button>
+  </div>
+  <small>Esc 暂停或继续　·　R 回起点　·　切换模式会重新开始</small>
+</section>
+<noscript>请打开 JavaScript 后重新加载。</noscript>
+<script type="module" src="js/fpv.js?v=20261227"></script>
+</body>
+</html>

@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="css/style.css?v=20260806">
 </head>
 <body>
+<a id="fpvEntry" href="./fpv.html" style="position:fixed;top:62px;right:16px;z-index:305;background:#092636eb;color:#83ffe2;border:1px solid #62dfc6;border-radius:12px;text-decoration:none;padding:10px 15px;font:600 14px system-ui">FPV 穿越机 · T20 ↗</a>
+<style>body:has(#topBar:not([style*="display: none"])) #fpvEntry {display:none}</style>
 
 <div id="crashOverlay"></div>
 <div id="warningOverlay"><div class="warning-border" id="warnBorder"></div></div>
@@ -47,6 +49,7 @@
   <button class="roll-btn" id="portraitBtn" style="display:none" onclick="togglePortrait()">📱 竖拍</button>
   <div style="font-size:11px;color:#4fc3f7;font-weight:600;display:none;" id="windHud">💨 8级</div>
   <button class="fullscreen-btn" onclick="toggleFullscreen()">⛶</button>
+  <a href="./fpv.html" style="color:#83ffe2;text-decoration:none;font-weight:bold">FPV</a>
   <button class="settings-btn" onclick="openSettings()">⋮</button>
 </div>
 
