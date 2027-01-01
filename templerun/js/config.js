@@ -72,7 +72,7 @@ export const POWERUP = {
 
 // === Chaser Constants ===
 export const CHASER = {
-    INITIAL_DISTANCE: 30.0,         // Starting distance behind player
+    INITIAL_DISTANCE: 5.2,         // Starting distance behind player
     MAX_DISTANCE: 50.0,             // Max distance (chaser falls behind)
     CATCH_UP_SPEED: 8.0,            // Speed when catching up after stumble
     DRIFT_BACK_SPEED: 0.5,          // Speed of naturally drifting back
@@ -80,9 +80,9 @@ export const CHASER = {
     // FIX(D-16): normal-play chase pressure. Without these the chaser only ever
     // drifts back (INITIAL 30 -> MAX 50) and never crosses the visibility
     // threshold, so the demon monkey is never seen during normal play.
-    MIN_DISTANCE: 8.0,              // Closest the chaser gets during normal play
+    MIN_DISTANCE: 3.5,              // Closest the chaser gets during normal play
     PRESSURE_CYCLE: 12.0,           // Seconds between chaser lunges
-    PRESSURE_SPEED: 6.0,            // Closing speed of a lunge (m/s)
+    PRESSURE_SPEED: 0.8,            // Closing speed of a lunge (m/s)
 };
 
 // === Score Constants ===
@@ -114,6 +114,7 @@ export const GAME_PHASE = {
     MENU: 'menu',
     PLAYING: 'playing',
     PAUSED: 'paused',
+    LEARNING: 'learning',
     GAMEOVER: 'gameover',
 };
 

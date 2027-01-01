@@ -32,27 +32,14 @@ export async function loadPowerupModels(sceneRef) {
                 scene
             );
 
-            if (result.meshes.length > 0) {
-                // Store template mesh
-                const templateMesh = result.meshes[0];
-                // FIX(D-42): keep the template enabled so power-up instances render (Babylon.js
-                // ties InstancedMesh rendering to the source mesh being enabled). See trackLoader.js.
-                templateMesh.isPickable = false;
-
-                powerupTemplates[type] = {
-                    meshes: result.meshes,
-                    skeleton: result.skeletons?.[0],
-                    animationGroups: result.animationGroups,
-                };
-
-                // FIX A16: start template animations ONCE here (not per spawn).
-                // Instances share the source mesh's animation state.
-                if (result.animationGroups) {
-                    for (const anim of result.animationGroups) {
-                        anim.start(true); // Loop
-                    }
-                }
+            // Keep the glTF hierarchy, including its authored child transforms.
+            const root = result.meshes[0];
+            root.setEnabled(false);
+            for (const mesh of result.meshes) {
+                mesh.isPickable = false;
+                if (/shadow/i.test(mesh.name)) mesh.isVisible = false;
             }
+            powerupTemplates[type] = root;
         } catch (e) {
             console.warn('Failed to load powerup GLB:', path, e.message);
             // Fallback to procedural
@@ -60,15 +47,7 @@ export async function loadPowerupModels(sceneRef) {
         }
     }
 
-    // Create fallback materials (always — needed when a GLB fails to load)
-    createFallbackMaterials();
-
-    // Power-up pool
-    powerupPool = new ObjectPool(
-        () => createPowerupFallback(),
-        (pu) => resetPowerup(pu),
-        10
-    );
+    initPowerups(sceneRef);
 }
 
 function createFallbackMaterials() {
@@ -92,8 +71,8 @@ function createPowerupFallback() {
     mesh.isPickable = false;
     mesh.position.y = 1.0;
 
-    root._mesh = mesh;
-    root._fallbackMesh = mesh; // FIX(D-17): persistent reference; toggled by GLB availability
+    root._fallbackMesh = mesh;
+    root._model = null;
     root._type = null;
     root._trackDist = 0;   // along-track distance (FIX A7/A8)
     root._lane = 0;        // lane offset
@@ -109,17 +88,13 @@ function resetPowerup(pu) {
     pu._collected = false;
     pu._type = null;
 
-    // Dispose instances if using GLB
-    if (pu._instances) {
-        for (const inst of pu._instances) {
-            inst.dispose();
-        }
-        pu._instances = null;
-    }
+    pu._model?.dispose();
+    pu._model = null;
 }
 
 // === Initialize Power-up System (Legacy) ===
 export function initPowerups(sceneRef) {
+    if (scene === sceneRef && powerupPool) return;
     scene = sceneRef;
     createFallbackMaterials();
 
@@ -138,6 +113,7 @@ function trackToWorld(trackDist, lane, angle) {
     const laneOffset = lane * TRACK.LANE_WIDTH;
     // Lateral direction perpendicular to heading: (cos(heading), -sin(heading))
     return {
+        y: pos.y,
         x: pos.x + Math.cos(heading) * laneOffset,
         z: pos.z - Math.sin(heading) * laneOffset,
     };
@@ -145,23 +121,9 @@ function trackToWorld(trackDist, lane, angle) {
 
 // === Spawn Power-up for a Track Piece ===
 export function spawnPowerupForPiece(piece, sceneRef) {
-    if (!scene) {
-        scene = sceneRef;
-        if (!powerupPool) {
-            powerupPool = new ObjectPool(
-                () => createPowerupFallback(),
-                (pu) => resetPowerup(pu),
-                10
-            );
-        }
-    }
-    if (!powerupPool) return;
-
-    // Check distance requirement
-    if (state.distanceSinceLastPowerup < POWERUP.SPAWN_MIN_DISTANCE) return;
-
-    // Random chance
-    if (Math.random() > 0.15) return;
+    if (!powerupPool) initPowerups(sceneRef);
+    // A pickup every four 24 m sections, skipping bends.
+    if (state.distanceSinceLastPowerup < 96) return;
 
     // Decide power-up type
     const types = [POWERUP_TYPE.BOOST, POWERUP_TYPE.SHIELD, POWERUP_TYPE.MAGNET];
@@ -174,8 +136,7 @@ export function spawnPowerupForPiece(piece, sceneRef) {
     pu._collected = false;
 
     const lane = Math.floor(Math.random() * 3) - 1;
-    const pieceLength = piece._pieceLength || TRACK.PIECE_LENGTH;
-    const trackDist = piece._pieceZ + pieceLength / 2;
+    const trackDist = piece._pieceZ + 4;
 
     // Use the piece's own track angle (not global state.trackAngle)
     const pieceAngle = piece._trackAngle || 0;
@@ -187,38 +148,26 @@ export function spawnPowerupForPiece(piece, sceneRef) {
 
     // Convert to world position for rendering
     const world = trackToWorld(trackDist, lane, pieceAngle);
-    pu.position.set(world.x, 0, world.z);
+    pu._groundY = world.y;
+    pu.position.set(world.x, world.y, world.z);
     pu.rotation.y = pieceAngle;
 
-    // Use GLB model if available
-    if (powerupTemplates[type] && powerupTemplates[type].meshes) {
-        pu._mesh = null; // Clear fallback mesh
-        // FIX(D-17): hide the persistent fallback polyhedron when GLB is used,
-        // otherwise it renders overlapping the GLB instances.
-        if (pu._fallbackMesh) pu._fallbackMesh.setEnabled(false);
-
-        pu._instances = [];
-        for (const templateMesh of powerupTemplates[type].meshes) {
-            const instance = templateMesh.createInstance(templateMesh.name + '_inst');
-            instance.parent = pu;
-            instance.isPickable = false;
-            pu._instances.push(instance);
-        }
+    const template = powerupTemplates[type];
+    pu._fallbackMesh.setEnabled(!template);
+    if (template) {
+        const model = template.clone(type + 'Pickup', null);
+        model.setEnabled(true);
+        // Normalize the pickup size independently of the GLB's authored scale.
+        const { min, max } = model.getHierarchyBoundingVectors(true, mesh => mesh.isVisible);
+        const size = max.subtract(min);
+        const scale = .9 / Math.max(size.x, size.y, size.z, .001);
+        model.scaling.scaleInPlace(scale);
+        model.position.copyFrom(min.add(max).scale(-.5 * scale));
+        model.position.y += 1;
+        model.parent = pu;
+        pu._model = model;
     } else {
-        // FIX A8: use fallback mesh with colored material (was never applied before)
-        if (!pu._mesh) {
-            const mesh = B.MeshBuilder.CreatePolyhedron('powerupMesh', { type: 1, size: 0.3 }, scene);
-            mesh.parent = pu;
-            mesh.isPickable = false;
-            mesh.position.y = 1.0;
-            pu._mesh = mesh;
-            pu._fallbackMesh = mesh; // FIX(D-17): keep persistent reference
-        }
-        // FIX(D-17): re-show fallback mesh when GLB is unavailable
-        if (pu._fallbackMesh) pu._fallbackMesh.setEnabled(true);
-        if (pu._mesh && powerupMaterials[type]) {
-            pu._mesh.material = powerupMaterials[type];
-        }
+        pu._fallbackMesh.material = powerupMaterials[type];
     }
 
     state.activePowerups.push(pu);
@@ -227,6 +176,7 @@ export function spawnPowerupForPiece(piece, sceneRef) {
 
 // === Check Power-up Collection ===
 export function checkPowerupCollection(playerBounds, gameState) {
+    let collected = false;
     // FIX A7: collect in track-relative coordinates
     const playerDist = gameState.distance;
     const playerLane = gameState.playerX / TRACK.LANE_WIDTH;
@@ -239,7 +189,8 @@ export function checkPowerupCollection(playerBounds, gameState) {
         const dLane = (playerLane - pu._lane) * TRACK.LANE_WIDTH;
         const dist = Math.sqrt(dDist * dDist + dLane * dLane);
 
-        if (dist < 1.0) {
+        if (dist < .85) {
+            collected = true;
             pu._collected = true;
             activatePowerup(pu._type);
             if (gameState.soundEnabled) playPowerupCollect();
@@ -249,7 +200,7 @@ export function checkPowerupCollection(playerBounds, gameState) {
             continue;
         }
     }
-    return false;
+    return collected;
 }
 
 // === Activate a Power-up ===
@@ -272,13 +223,9 @@ function activatePowerup(type) {
 
 // === Update Power-up Animations ===
 export function updatePowerups(dt) {
-    // Spin/powerup fallback meshes
     for (const pu of state.activePowerups) {
-        if (pu.isEnabled() && pu._mesh) {
-            pu._mesh.rotation.y += 2.0 * dt;
-            pu._mesh.rotation.x += 1.0 * dt;
-            pu._mesh.position.y = 1.0 + Math.sin(performance.now() * 0.003) * 0.15;
-        }
+        pu.rotation.y += 1.8 * dt;
+        pu.position.y = pu._groundY + Math.sin(performance.now() * .003) * .12;
     }
 
     // Update timers

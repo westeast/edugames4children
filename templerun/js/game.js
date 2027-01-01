@@ -11,7 +11,7 @@ import { initPowerups, updatePowerups, loadPowerupModels } from './powerups.js';
 import { loadChaser, updateChaser, chaserCatchUp } from './chaser.js';
 import { initUI, showScreen, showHUD, updateHUD, showGameOver, updateLoadingProgress, updateMenuStats } from './ui.js';
 import { playJump, playSlide, playCoinCollect, playPowerupCollect, playHit, playDeath, playTurn, playChaserGrowl, playShieldBreak, playBoostStart } from './audio.js';
-import { initEducation, updateEducation, toggleEducation, resetEducation, hideEducationOverlay } from './education.js';
+import { initEducation, updateEducation, resetEducation, hideEducationOverlay } from './education.js';
 
 // === Game Initialization ===
 async function init() {
@@ -30,13 +30,12 @@ async function init() {
     const playerRoot = await loadCharacter(scene);
     updateLoadingProgress(40);
 
+    await initTrack(scene);
     // Load chaser (demon monkey)
     updateLoadingProgress(50);
     const chaserRoot = await loadChaser(scene);
     updateLoadingProgress(55);
 
-    // Initialize track system (NOW ASYNC - loads real GLB track pieces)
-    await initTrack(scene);
     updateLoadingProgress(70);
 
     // Initialize sub-systems
@@ -56,6 +55,12 @@ async function init() {
 
     // Setup button handlers
     setupButtonHandlers();
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && state.gamePhase === GAME_PHASE.PLAYING) {
+            state.gamePhase = GAME_PHASE.PAUSED;
+            showScreen('pause');
+        }
+    });
     updateLoadingProgress(100);
 
     // Start game loop
@@ -69,7 +74,7 @@ async function init() {
         updateMenuStats();
     }, 500);
 
-    console.log('Temple Run initialized with real track pieces!');
+    console.log('Temple Run initialized with procedural bridge!');
 }
 
 // === Main Game Loop ===
@@ -151,9 +156,9 @@ function gameLoop(timestamp) {
 
             // Update character position (world X from piece, Y from state, world Z from piece)
             updateCharacterPosition(
-                worldPos.x,
-                state.playerY,
-                worldPos.z,
+                worldPos.x + Math.cos(trackHeading) * state.playerX,
+                worldPos.y + state.playerY,
+                worldPos.z - Math.sin(trackHeading) * state.playerX,
                 trackHeading,
                 state.isSliding
             );
@@ -161,7 +166,7 @@ function gameLoop(timestamp) {
             // Update camera using path-aware coordinates
             const playerWorldX = worldPos.x;
             const playerWorldZ = worldPos.z;
-            updateCamera(playerWorldX, state.playerY, playerWorldZ, trackHeading, dt);
+            updateCamera(playerWorldX, worldPos.y + state.playerY * .24, playerWorldZ, trackHeading, dt);
 
             // Update HUD
             updateHUD();
@@ -185,17 +190,10 @@ function gameLoop(timestamp) {
             }
         }
 
-    } else if (state.gamePhase === GAME_PHASE.PAUSED) {
-        // Don't update game state, just render
-    } else if (state.gamePhase === GAME_PHASE.MENU || state.gamePhase === GAME_PHASE.GAMEOVER) {
-        // Slow camera rotation for visual interest on menu
-        if (state.gamePhase === GAME_PHASE.MENU) {
-            // Gentle camera animation
-        }
+    } else if (state.gamePhase === GAME_PHASE.GAMEOVER) {
+        updateChaser(dt);
     }
-
-    // Always render (FIX A2: pause no longer skips this)
-    render();
+    render(state.gamePhase === GAME_PHASE.PAUSED || state.gamePhase === GAME_PHASE.LEARNING);
 }
 
 // Track whether a coin was collected this frame (set by coins.js via state.coinCollectedFlag)
@@ -222,6 +220,7 @@ function handleCollision(collision) {
     // Player dies
     const died = playerHit();
     if (died) {
+        document.getElementById('advice').textContent = '下次记得  ' + collision.advice;
         state.gamePhase = GAME_PHASE.GAMEOVER;
         hideEducationOverlay(); // FIX(D-41): education question overlay (z-index:1000) must not cover the game-over screen (z-index:10)
         if (state.soundEnabled) playDeath();
@@ -251,6 +250,7 @@ function startGame() {
     state.gamePhase = GAME_PHASE.PLAYING;
     resetPlayer();
     resetTrack();
+    updateCamera(0, 0, 0, 0, 1);
     resetEducation(); // FIX(D-20): reset question cadence on restart
     clearActions();
 
@@ -283,11 +283,6 @@ function setupButtonHandlers() {
     // Sensitivity slider
     document.getElementById('sensitivitySlider')?.addEventListener('input', (e) => {
         state.sensitivity = parseInt(e.target.value);
-    });
-
-    // Education toggle (FIX A19)
-    document.getElementById('educationToggle')?.addEventListener('change', (e) => {
-        toggleEducation(e.target.checked);
     });
 
     // Pause button

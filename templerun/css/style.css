@@ -462,3 +462,77 @@ canvas {
         flex-wrap: wrap;
     }
 }
+
+/* Jade causeway */
+.screen {background:rgba(5,32,33,.79);overflow:auto;color:#fff3ce}
+#menuScreen {background:linear-gradient(90deg,#042629fa,#042629ce 36%,#05252512 78%);align-items:flex-start;justify-content:center;flex-direction:column}
+.menu-content {margin-left:6vw;text-align:center}
+.screen .label,.hud .label,.screen .subheader,#guide,#advice {
+    font-family:"Microsoft YaHei",sans-serif;font-weight:800;
+    -webkit-text-fill-color:currentColor;-webkit-text-stroke:0;
+    background:none;color:#fff4cd;text-shadow:0 2px 3px #052320;letter-spacing:1px
+}
+.screen .title-text {font-size:clamp(28px,5vw,58px);color:#ffd16a}
+#menuScreen .title-text {font-size:18px;letter-spacing:6px;margin:0}
+#menuScreen .subtitle-text {font-size:clamp(32px,5.5vw,72px);letter-spacing:.08em;margin:8px 0 24px}
+.screen .game-button {background:#11514c;border:1px solid #73a59a;box-shadow:0 4px #092e30;border-radius:12px;min-height:46px}
+.screen .game-button .label {font-size:18px}
+.screen .play-button {background:linear-gradient(#ffdf77,#f6ac37);border-color:#ffe79b;box-shadow:0 5px #ae5921}
+.screen .play-button .label {color:#422409;text-shadow:none;font-size:21px}
+.game-button:hover {filter:brightness(1.12)}
+.menu-stats {justify-content:center;gap:28px}
+.screen .subheader {font-size:14px;color:#c2e2d7}
+.screen .label.medium {font-size:18px}
+.hud-left,.hud-right,#guide:not(:empty) {background:#062c30dd;padding:9px 16px;border-radius:14px;border:1px solid #ffdb8099}
+.hud .label {font-size:18px}
+.hud-top {align-items:flex-start}
+#guide {position:absolute;top:21%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:clamp(15px,2.3vw,22px);color:#ffe18a}
+#advice {margin:12px auto;color:#ffda80}
+@media(max-width:620px){
+    #menuScreen {align-items:center;background:linear-gradient(#032929bb,#03292965,#032929da)}
+    .menu-content {margin:0}
+}
+@media(max-height:490px){
+    .screen>div {margin-block:auto;padding-block:12px}
+    .menu-stats,.menu-buttons {margin-top:10px}
+}
+#treasure {
+    position:absolute; left:50%; top:max(84px,17%); transform:translateX(-50%);
+    width:min(94vw,460px); text-align:center; font:700 17px/1.35 "Microsoft YaHei",sans-serif;
+    color:#fff8de; pointer-events:none;
+}
+#treasure strong {display:inline-block;background:#092e30ed;border-radius:16px;padding:6px 16px}
+#treasure div {display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px auto}
+#treasure span {background:#153f42ed;border:2px solid #fce4a3;border-radius:10px;padding:7px 0}
+#treasure .selected {background:#ffd365;color:#422611;transform:translateY(-3px)}
+#treasure i {display:block;height:4px;border-radius:4px;background:#ffcc4a;transform-origin:left}
+#treasure.solved span {opacity:.52}
+#treasure.solved .winner {background:#11684d;color:white;opacity:1}
+#treasureResult {font:700 16px "Microsoft YaHei",sans-serif;color:#8bf0ce}
+@media(max-height:500px) {
+    #treasure {top:6px;width:min(60vw,390px);font-size:14px}
+    #treasure span {padding:4px 0}
+}
+@media(max-width:420px){#treasure{font-size:15px}}
+#subject {font:600 15px "Microsoft YaHei",sans-serif; background:#124541;color:#fff4cd;border:1px solid #73a59a;border-radius:8px;padding:6px}
+#treasure span {overflow-wrap:anywhere;min-width:0;align-content:center}
+#treasure span:has(small) {font-size:24px;padding:3px 0}
+#treasure small {font-size:17px;display:block;font-family:Arial,sans-serif;font-weight:600}
+@media(max-height:500px) {
+    #treasure span:has(small) {font-size:18px}
+    #treasure small {font-size:14px}
+}
+#learningMode {font:600 15px "Microsoft YaHei",sans-serif;background:#124541;color:#fff4cd;border:1px solid #73a59a;border-radius:8px;padding:6px}
+#subject:disabled {opacity:.45}
+#treasure.study {
+    pointer-events:auto;top:50%;transform:translate(-50%,-50%);
+    padding:20px 12px;background:#082f31fa;border:1px solid #edc978;
+    box-shadow:0 0 0 150vmax #011e2280;border-radius:18px;box-sizing:border-box;
+}
+#treasure.study strong {background:none;font-size:18px}
+#treasure.study div {margin:14px auto}
+#treasure.study span {cursor:pointer;min-height:54px}
+#treasure.study span:focus-visible,#treasure.study span:hover {outline:2px solid #ffcc4a}
+#treasure.study i {display:none}
+#continueRun {background:#ffda72;border:0;border-radius:10px;color:#492a10;cursor:pointer;font:bold 16px "Microsoft YaHei",sans-serif;padding:10px 26px}
+#gameHUD:has(.study:not([hidden])) .hud-top {visibility:hidden}

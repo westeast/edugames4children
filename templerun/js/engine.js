@@ -33,16 +33,16 @@ export function initEngine() {
 
     // Set pixel ratio via public API (FIX D-27: was private _hardwareScalingLevel)
     // FIX(A13): hardwareScalingLevel should be dpr (not 1/dpr) for high-DPI displays
-    engine.setHardwareScalingLevel(Math.min(window.devicePixelRatio, 2));
+    engine.setHardwareScalingLevel(Math.max(1, window.devicePixelRatio / 1.5));
 
     scene = new B.Scene(engine);
-    scene.clearColor = new B.Color4(0.3, 0.15, 0.05, 1); // Warm dark sky
+    scene.clearColor = new B.Color4(0.64, 0.85, 0.83, 1);
     scene.ambientColor = new B.Color3(0.3, 0.2, 0.1);
 
     // Fog for depth
     scene.fogMode = B.Scene.FOGMODE_EXP2;
-    scene.fogDensity = 0.008;
-    scene.fogColor = new B.Color3(0.35, 0.25, 0.15); // Warm fog matching temple theme
+    scene.fogDensity = 0.019;
+    scene.fogColor = new B.Color3(0.64, 0.85, 0.83);
 
     // === Camera ===
     camera = new B.FreeCamera('gameCamera', new B.Vector3(0, 3.5, -8), scene);
@@ -62,7 +62,7 @@ export function initEngine() {
 
     // Directional sun
     sunLight = new B.DirectionalLight('sunLight', new B.Vector3(-1, -2, 1), scene);
-    sunLight.intensity = 1.5;
+    sunLight.intensity = 1.12;
     sunLight.diffuse = new B.Color3(1.0, 0.9, 0.7); // Warm sunlight
     sunLight.position = new B.Vector3(50, 100, 0);
 
@@ -72,109 +72,12 @@ export function initEngine() {
     shadowGenerator.blurKernel = 32;
     shadowGenerator.setDarkness(0.3);
 
-    // === Skybox ===
-    loadSkybox();
-
     // === Resize handler ===
     window.addEventListener('resize', () => {
         engine.resize();
     });
 
     return { engine, scene, camera, shadowGenerator };
-}
-
-// === Load Skybox ===
-async function loadSkybox() {
-    try {
-        const result = await B.SceneLoader.ImportMeshAsync(
-            null, 'assets/environments/', 'Machu_Skybox.glb', scene
-        );
-        if (result.meshes.length > 0) {
-            const skybox = result.meshes[0];
-            skybox.scaling = new B.Vector3(200, 200, 200);
-            skybox.position = new B.Vector3(0, 0, 0);
-            skybox.isPickable = false;
-            skybox.receiveShadows = false;
-            skybox.infiniteDistance = true;
-            skybox.renderingGroupId = 0;
-
-            // Make skybox not affected by fog
-            for (const mesh of result.meshes) {
-                mesh.isPickable = false;
-                mesh.receiveShadows = false;
-                mesh.infiniteDistance = true;
-                if (mesh.material) {
-                    mesh.material.fogEnabled = false;
-                }
-            }
-            console.log('Skybox loaded successfully');
-        }
-    } catch (e) {
-        console.warn('Skybox loading failed, creating procedural sky:', e.message);
-        createProceduralSky();
-    }
-}
-
-// === Procedural Sky (fallback) ===
-function createProceduralSky() {
-    const skybox = B.MeshBuilder.CreateBox('skyBox', { size: 500 }, scene);
-    const skyMat = new B.StandardMaterial('skyMat', scene);
-    skyMat.backFaceCulling = false;
-    skyMat.disableLighting = true;
-    skyMat.fogEnabled = false;
-
-    // Warm sunset gradient colors
-    const topColor = new B.Color3(0.15, 0.35, 0.65); // Blue
-    const bottomColor = new B.Color3(0.7, 0.4, 0.2); // Orange horizon
-    const midColor = new B.Color3(0.5, 0.5, 0.4);    // Yellow mid
-
-    skyMat.emissiveColor = new B.Color3(0.5, 0.35, 0.2);
-    skybox.material = skyMat;
-    skybox.infiniteDistance = true;
-    skybox.isPickable = false;
-    skybox.renderingGroupId = 0;
-
-    // Create gradient sky shader
-    const gradientShader = new B.ShaderMaterial('gradientShader', scene, {
-        vertex: 'gradientSky',
-        fragment: 'gradientSky',
-    }, {
-        attributes: ['position', 'normal'],
-        uniforms: ['worldViewProjection', 'topColor', 'bottomColor', 'offset', 'exponent'],
-    });
-
-    B.Effect.ShadersStore['gradientSkyVertexShader'] = `
-        precision highp float;
-        attribute position;
-        attribute normal;
-        uniform mat4 worldViewProjection;
-        varying vec3 vPosition;
-        void main() {
-            vPosition = position;
-            gl_Position = worldViewProjection * vec4(position, 1.0);
-        }
-    `;
-
-    B.Effect.ShadersStore['gradientSkyFragmentShader'] = `
-        precision highp float;
-        uniform vec3 topColor;
-        uniform vec3 bottomColor;
-        uniform float offset;
-        uniform float exponent;
-        varying vec3 vPosition;
-        void main() {
-            float h = normalize(vPosition + offset).y;
-            gl_FragColor = vec4(mix(bottomColor, topColor, pow(max(h, 0.0), exponent)), 1.0);
-        }
-    `;
-
-    gradientShader.backFaceCulling = false;
-    gradientShader.setFloat('offset', 20);
-    gradientShader.setFloat('exponent', 0.4);
-    gradientShader.setColor3('topColor', topColor);
-    gradientShader.setColor3('bottomColor', bottomColor);
-    gradientShader.fogEnabled = false;
-    skybox.material = gradientShader;
 }
 
 // === Update Camera Position ===
@@ -212,8 +115,9 @@ export function updateCamera(playerX, playerY, playerZ, trackAngle, dt) {
 }
 
 // === Render ===
-export function render() {
+export function render(paused) {
     if (scene && engine) {
+        scene.animationsEnabled = !paused;
         scene.render();
     }
 }

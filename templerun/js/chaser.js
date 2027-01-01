@@ -156,29 +156,16 @@ export function updateChaser(dt) {
 function updateChaserPosition() {
     if (!chaserRoot) return;
 
-    // Get world position at player's location, then offset by chaser distance
-    // FIX(D-28): use state.distance (canonical) instead of removed state.playerZ
-    const playerWorld = getWorldPositionAt(state.distance);
-    const heading = getWorldHeadingAt(state.distance);
-
-    // Chaser is behind the player along the track direction
-    const behindZ = state.chaserDistance;
-    const dirX = Math.sin(heading);
-    const dirZ = Math.cos(heading);
-
-    chaserRoot.position.set(playerWorld.x - dirX * behindZ, 0, playerWorld.z - dirZ * behindZ);
+    // Follow the runner's path around corners.
+    const distance = state.distance - state.chaserDistance;
+    const pos = getWorldPositionAt(distance);
+    const heading = getWorldHeadingAt(distance);
+    const offset = -.92;
+    chaserRoot.position.set(pos.x + Math.cos(heading)*offset, pos.y,
+                            pos.z - Math.sin(heading)*offset);
     chaserRoot.rotation.y = heading;
-
-    // Scale based on distance (closer = more menacing)
-    const scaleFactor = Math.max(0.5, 1.0 - state.chaserDistance / CHASER.MAX_DISTANCE * 0.5);
-    chaserRoot.scaling.set(scaleFactor, scaleFactor, scaleFactor);
-
-    // FIX A9: visibility based on distance, not "always on while playing".
-    // The chaser is a threat cue — show it when it is close enough to matter.
-    // FIX(D-16): threshold now derives from CHASER.MIN_DISTANCE (8) instead of a
-    // hardcoded 25 that normal play could never reach.
-    const isClose = state.chaserDistance < CHASER.MIN_DISTANCE + 4;
-    chaserRoot.setEnabled(isClose);
+    chaserRoot.scaling.setAll(.8);
+    chaserRoot.setEnabled(state.distance > 0 && state.chaserDistance < 7);
 }
 
 // === Chaser Catches Up (called when player stumbles) ===

@@ -1,6 +1,6 @@
 // Temple Run - Player Movement Logic
 
-import { state, SPEED, TRACK, COLLISION, GAME_PHASE } from './config.js';
+import { state, SPEED, TRACK, CHASER, COLLISION, GAME_PHASE } from './config.js';
 import { lerp, clamp } from './utils.js';
 import { playAnimation } from './character.js';
 
@@ -102,7 +102,7 @@ export function updatePlayer(dt, action) {
 
     // === Forward movement ===
     const speedMultiplier = state.boostActive ? SPEED.BOOST_MULTIPLIER : 1.0;
-    const currentSpeed = state.runSpeed * speedMultiplier;
+    const currentSpeed = state.runSpeed * speedMultiplier * (state.treasurePace || 1);
     // FIX(D-28): removed redundant `state.playerZ += currentSpeed * dt` —
     // state.distance (below) is the single source of truth for along-track progress.
 
@@ -194,7 +194,7 @@ export function resetPlayer() {
     state.shieldTimer = 0;
     state.boostTimer = 0;
     state.magnetTimer = 0;
-    state.chaserDistance = 30;
+    state.chaserDistance = CHASER.INITIAL_DISTANCE;
     state.chaserCatchingUp = false;
     state.chaserPressureTime = 0; // FIX(D-16): restart the chase-pressure cycle
     state.invincibleTimer = 0;
