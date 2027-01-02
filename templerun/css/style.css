@@ -327,43 +327,15 @@ canvas {
 }
 
 .hud-powerups {
-    position: absolute;
-    bottom: 80px;
-    left: 16px;
-    display: flex;
-    gap: 8px;
+    position:absolute;bottom:20px;left:12px;right:12px;display:flex;
+    justify-content:center;gap:6px;flex-wrap:wrap;pointer-events:none;
 }
-
-.hud-powerups {flex-wrap:wrap;right:16px;bottom:20px}
 .hud-powerups span {
-    background:#07252eee; border:1px solid currentColor; border-radius:12px;
-    padding:5px 10px; font:700 14px "Microsoft YaHei",sans-serif;
+    background:#07252eee;border:1px solid currentColor;border-radius:10px;
+    padding:6px 10px;font:700 14px "Microsoft YaHei",sans-serif;text-align:center;
 }
+.hud-powerups small {display:block;color:#ecfff7;margin-top:3px;font-size:12px}
 #gameHUD:has(.study:not([hidden])) .hud-powerups {visibility:hidden}
-#powerChoice {
-    margin:auto; width:min(92vw,420px); padding:18px;
-    background:linear-gradient(145deg,#124740,#08202e);
-    color:#fff0bc; border:2px solid #ecbd66; border-radius:20px;
-    text-align:center; font-family:"Microsoft YaHei",sans-serif;
-    box-shadow:0 12px 50px #091d25aa;
-}
-#powerChoice::backdrop {background:#041622aa}
-#powerChoice h2 {margin:0;font-size:24px}
-#powerChoice h2::before {
-    content:'';display:inline-block;vertical-align:middle;margin-right:10px;
-    width:30px;height:30px;border-radius:50%;
-    background:conic-gradient(#ff5353,#ffe646,#46f89b,#30d4ff,#947cff,#ff5353);
-    mask:radial-gradient(circle,transparent 20%,black 22% 38%,transparent 40% 50%,black 52%);
-}
-#powerChoice p {margin:6px 0 16px;font-size:14px;color:#cce8dc}
-#powerOptions {display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-#powerOptions button {
-    cursor:pointer; background:#061e29; border:2px solid var(--tint); border-radius:14px;
-    padding:14px 0; color:var(--tint); font:18px "Microsoft YaHei",sans-serif;
-}
-#powerOptions button:is(:focus-visible,:hover) {background:#174456;outline:2px solid white}
-#powerOptions small {display:block;color:white;font-size:12px;margin-top:4px}
-@media(max-height:360px){#powerOptions button {padding:6px 0}}
 
 /* === Pause === */
 .pause-content {

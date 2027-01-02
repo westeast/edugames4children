@@ -51,17 +51,26 @@ with sync_playwright() as pw:
         page.click('#playAgainButton')
         assert page.evaluate("!s.isDead && runner.isEnabled() && s.gamePhase==='playing'")
         print(index, phase, sounds)
-    page.evaluate("""()=>{
+    assert page.locator('#powerChoice').count()==0
+    assert page.evaluate("s.activePowerups.every(p=>p._type!=='all')")
+    page.evaluate('s.chargeCoins=29')
+    page.wait_for_function('s.fullTimer>0')
+    assert page.evaluate('s.shieldActive && s.magnetActive && s.strongBoost && s.fullTimer>9')
+    assert page.locator('#hudPowerups span').count()==1
+    page.evaluate('s.distance=35.95')
+    page.wait_for_function('!s.shieldActive')
+    assert page.evaluate("s.gamePhase==='playing' && s.fullTimer>0 && s.magnetActive && s.strongBoost")
+    page.evaluate('''async()=>{
+        const powers=await import('./js/powerups.js');
+        powers.updatePowerups(10);
+        if(s.fullTimer || s.magnetActive || s.boostActive) throw Error('mode did not expire');
         const item=s.activePowerups[0];
+        if(item._type!=='super') throw Error('missing blue lightning');
         s.trackPieces.filter(p=>p._pieceZ<item._trackDist-5).forEach(p=>p.done=true);
+        s.targetLane=s.playerX=item._lane;
         s.distance=item._trackDist-.6;
-    }""")
-    page.wait_for_selector('#powerChoice[open]')
-    assert page.locator('#powerOptions button').count()==4
-    page.keyboard.press('Escape')
-    assert page.evaluate("s.gamePhase==='choosing'")
-    page.click('[data-mode="super"]')
-    assert page.evaluate('s.strongBoost && s.boostTimer>9')
+    }''')
+    page.wait_for_function('s.strongBoost && s.boostTimer>9')
     assert not errors, errors
     browser.close()
     print('All endings, audio, restart and strong boost passed')

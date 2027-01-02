@@ -2,8 +2,7 @@
 
 const B = window.BABYLON;
 
-import { TRACK, POWERUP, POWERUP_TYPE, POWER_MODES, GAME_PHASE, state } from './config.js';
-import { clearActions } from './controls.js';
+import { TRACK, POWERUP, POWERUP_TYPE, state } from './config.js';
 import { ObjectPool } from './utils.js';
 import { playPowerupCollect } from './audio.js';
 import { getWorldPositionAt, getWorldHeadingAt } from './track.js';
@@ -20,44 +19,34 @@ const POWERUP_MODELS = {
     [POWERUP_TYPE.MAGNET]: 'assets/objects/pickups/pickupVacuum.glb',
 };
 
-// Each ring has a continuous hue gradient and a luminous rim. The lightning
-// and rings face the runner, even on roads turned through 90 degrees.
 function createBadge(type) {
     const texture = new B.DynamicTexture(type+'Badge', 256, scene, true);
     const ctx = texture.getContext();
     ctx.translate(128,128);
-    const rainbow = type===POWERUP_TYPE.ALL;
-    const color = rainbow ? ctx.createConicGradient(0,0,0) : '#168aff';
-    if (rainbow) {
-        for(let i=0;i<=12;i++) color.addColorStop(i/12,'hsl('+i*30+',100%,60%)');
-    }
-    ctx.shadowColor = rainbow ? '#ffdd66' : '#32afff';
+    const color = '#168aff';
+    ctx.shadowColor = '#32afff';
     ctx.shadowBlur = 10;
     ctx.fillStyle = '#081f55';
     ctx.beginPath();
     ctx.arc(0,0,104,0,Math.PI*2);
     ctx.fill();
-    for (const radius of rainbow ? [96,49] : [100]) {
-        ctx.beginPath();
-        ctx.arc(0,0,radius,0,Math.PI*2);
-        ctx.strokeStyle = 'white';
-        ctx.lineWidth = 28;
-        ctx.stroke();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 21;
-        ctx.stroke();
-    }
-    if (!rainbow) {
-        ctx.beginPath();
-        ctx.moveTo(42,-85);
-        for(const [x,y] of [[-63,9],[-12,9],[-42,85],[63,-9],[12,-9]]) ctx.lineTo(x,y);
-        ctx.closePath();
-        ctx.fillStyle = '#29baff';
-        ctx.fill();
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = '#c4f9ff';
-        ctx.stroke();
-    }
+    ctx.beginPath();
+    ctx.arc(0,0,100,0,Math.PI*2);
+    ctx.strokeStyle = 'white';
+    ctx.lineWidth = 28;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 21;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(42,-85);
+    for(const [x,y] of [[-63,9],[-12,9],[-42,85],[63,-9],[12,-9]]) ctx.lineTo(x,y);
+    ctx.closePath();
+    ctx.fillStyle = '#29baff';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#c4f9ff';
+    ctx.stroke();
     texture.hasAlpha = true;
     texture.update();
     const badge = B.MeshBuilder.CreatePlane(type+'Badge',{size:1.17},scene);
@@ -70,29 +59,6 @@ function createBadge(type) {
     badge.isPickable = false;
     badge.setEnabled(false);
     return badge;
-}
-
-let chooser;
-function initChoice() {
-    chooser = document.getElementById('powerChoice');
-    chooser.oncancel = event=>event.preventDefault();
-    const options = document.getElementById('powerOptions');
-    for (const [type,mode] of Object.entries(POWER_MODES)) {
-        if (type===POWERUP_TYPE.ALL) continue;
-        const button = document.createElement('button');
-        button.dataset.mode = type;
-        button.style.setProperty('--tint',mode.color);
-        button.innerHTML = '<b>'+mode.name+'</b><small>'+mode.effect+'</small>';
-        button.onclick = ()=>{
-            if (state.gamePhase!==GAME_PHASE.CHOOSING) return;
-            chooser.close();
-            activatePowerup(type);
-            clearActions();
-            state.lastTime = performance.now();
-            state.gamePhase = GAME_PHASE.PLAYING;
-        };
-        options.append(button);
-    }
 }
 
 // === Load Power-up GLB Models ===
@@ -173,10 +139,7 @@ export function initPowerups(sceneRef) {
     if (scene === sceneRef && powerupPool) return;
     scene = sceneRef;
     createFallbackMaterials();
-    initChoice();
-    for(const type of [POWERUP_TYPE.ALL, POWERUP_TYPE.SUPER]) {
-        powerupTemplates[type] = createBadge(type);
-    }
+    powerupTemplates[POWERUP_TYPE.SUPER] = createBadge(POWERUP_TYPE.SUPER);
 
     powerupPool = new ObjectPool(
         () => createPowerupFallback(),
@@ -204,7 +167,7 @@ export function spawnPowerupForPiece(piece, sceneRef) {
     if (!powerupPool) initPowerups(sceneRef);
     // A pickup every four 24 m sections, skipping bends.
     if (state.distanceSinceLastPowerup < POWERUP.SPAWN_MIN_DISTANCE) return;
-    const cycle = [POWERUP_TYPE.ALL, POWERUP_TYPE.SUPER, POWERUP_TYPE.SHIELD,
+    const cycle = [POWERUP_TYPE.SUPER, POWERUP_TYPE.SHIELD,
         POWERUP_TYPE.BOOST, POWERUP_TYPE.MAGNET];
     const type = cycle[state.pickupIndex++ % cycle.length];
 
@@ -213,7 +176,7 @@ export function spawnPowerupForPiece(piece, sceneRef) {
     pu._type = type;
     pu._collected = false;
 
-    const lane = type===POWERUP_TYPE.ALL ? 0 : Math.floor(Math.random() * 3) - 1;
+    const lane = Math.floor(Math.random() * 3) - 1;
     const trackDist = piece._pieceZ + 4;
 
     // Use the piece's own track angle (not global state.trackAngle)
@@ -232,7 +195,7 @@ export function spawnPowerupForPiece(piece, sceneRef) {
 
     const template = powerupTemplates[type];
     pu._fallbackMesh.setEnabled(!template);
-    if (type===POWERUP_TYPE.ALL || type===POWERUP_TYPE.SUPER) {
+    if (type===POWERUP_TYPE.SUPER) {
         pu._model = template.clone(type+'Pickup',pu);
         pu._model.position.y = 1;
         pu._model.setEnabled(true);
@@ -286,13 +249,21 @@ export function checkPowerupCollection(playerBounds, gameState) {
 }
 
 // === Activate a Power-up ===
+// Magnetic pickups during the bonus earn points without renewing the bonus.
+export function chargeFullMode(collected) {
+    if (state.fullTimer>0 || !collected) return;
+    state.chargeCoins += collected;
+    if (state.chargeCoins<POWERUP.FULL_COINS) return;
+    state.chargeCoins -= POWERUP.FULL_COINS;
+    state.fullTimer = POWERUP.FULL_DURATION;
+    state.boostActive = state.strongBoost = state.shieldActive = state.magnetActive = true;
+    state.boostTimer = state.shieldTimer = state.magnetTimer = state.fullTimer;
+    if (state.soundEnabled) playPowerupCollect();
+}
+
 function activatePowerup(type) {
+    if (state.fullTimer>0) return;
     switch (type) {
-        case POWERUP_TYPE.ALL:
-            clearActions();
-            state.gamePhase = GAME_PHASE.CHOOSING;
-            chooser.showModal();
-            break;
         case POWERUP_TYPE.SHIELD:
             state.shieldActive = true;
             state.shieldTimer = POWERUP.SHIELD_DURATION;
@@ -313,11 +284,11 @@ function activatePowerup(type) {
 // === Update Power-up Animations ===
 export function updatePowerups(dt) {
     for (const pu of state.activePowerups) {
-        if (pu._type!==POWERUP_TYPE.ALL && pu._type!==POWERUP_TYPE.SUPER) pu.rotation.y += 1.8 * dt;
+        if (pu._type!==POWERUP_TYPE.SUPER) pu.rotation.y += 1.8 * dt;
         pu.position.y = pu._groundY + Math.sin(performance.now() * .003) * .12;
     }
 
-    // Update timers
+    state.fullTimer = Math.max(0,state.fullTimer-dt);
     if (state.shieldActive) {
         state.shieldTimer -= dt;
         if (state.shieldTimer <= 0) {

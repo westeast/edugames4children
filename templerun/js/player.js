@@ -196,6 +196,7 @@ export function resetPlayer() {
     state.shieldActive = false;
     state.boostActive = false;
     state.strongBoost = false;
+    state.fullTimer = state.chargeCoins = 0;
     state.pickupIndex = 0;
     state.magnetActive = false;
     state.shieldTimer = 0;

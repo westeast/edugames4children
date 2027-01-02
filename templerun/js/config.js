@@ -65,6 +65,8 @@ export const POWERUP = {
     SHIELD_DURATION: 10.0,          // Shield duration in seconds
     BOOST_DURATION: 8.0,            // Boost duration in seconds
     MAGNET_DURATION: 10.0,          // Magnet duration in seconds
+    FULL_COINS: 30,
+    FULL_DURATION: 10,
     STRONG_DURATION: 10,
     SPAWN_MIN_DISTANCE: 96,
 };
@@ -105,7 +107,6 @@ export const POWERUP_TYPE = {
     SHIELD: 'shield',
     BOOST: 'boost',
     SUPER: 'super',
-    ALL: 'all',
     MAGNET: 'magnet',
 };
 
@@ -124,7 +125,6 @@ export const GAME_PHASE = {
     PLAYING: 'playing',
     PAUSED: 'paused',
     LEARNING: 'learning',
-    CHOOSING: 'choosing',
     FALLING: 'falling',
     CAUGHT: 'caught',
     GAMEOVER: 'gameover',
@@ -181,6 +181,8 @@ export const state = {
     shieldActive: false,
     boostActive: false,
     strongBoost: false,
+    fullTimer: 0,
+    chargeCoins: 0,
     pickupIndex: 0,
     magnetActive: false,
     shieldTimer: 0,

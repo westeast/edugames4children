@@ -203,7 +203,7 @@ function gameLoop(timestamp) {
         if (updateCatch(dt)) endRun();
     }
     render(state.gamePhase === GAME_PHASE.PAUSED || state.gamePhase === GAME_PHASE.LEARNING ||
-        state.gamePhase === GAME_PHASE.CHOOSING || state.gamePhase === GAME_PHASE.GAMEOVER);
+        state.gamePhase === GAME_PHASE.GAMEOVER);
 }
 
 function endRun() {

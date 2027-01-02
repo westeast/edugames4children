@@ -1,6 +1,6 @@
 // Temple Run - UI Updates & Screen Management
 
-import { state, GAME_PHASE, POWER_MODES } from './config.js';
+import { state, GAME_PHASE, POWERUP, POWER_MODES } from './config.js';
 import { formatNumber } from './utils.js';
 
 // === Screen Elements ===
@@ -62,11 +62,17 @@ function updatePowerupIndicators() {
         const mode = POWER_MODES[type];
         labels.push('<span style="color:'+mode.color+'">'+mode.name+' '+text+'</span>');
     }
-    const next = state.activePowerups.find(p=>p._trackDist>state.distance && p._trackDist-state.distance<14);
-    if(next) label(next._type,['← 左','↑ 中','右 →'][next._lane+1]);
-    if(state.boostActive) label(state.strongBoost?'super':'boost', Math.ceil(state.boostTimer)+'秒');
-    if(state.shieldActive) label('shield', Math.ceil(state.shieldTimer)+'秒');
-    if(state.magnetActive) label('magnet', Math.ceil(state.magnetTimer)+'秒');
+    if (state.fullTimer>0) {
+        const shield = state.shieldActive ? '护盾 ×1' : '护盾已用';
+        label('all',Math.ceil(state.fullTimer)+' 秒<small>双倍加速 · 自动吸金 · '+shield+'</small>');
+    } else {
+        const next = state.activePowerups.find(p=>p._trackDist>state.distance && p._trackDist-state.distance<14);
+        if(next) label(next._type,['← 左','↑ 中','右 →'][next._lane+1]);
+        if(state.boostActive) label(state.strongBoost?'super':'boost', Math.ceil(state.boostTimer)+'秒');
+        if(state.shieldActive) label('shield', Math.ceil(state.shieldTimer)+'秒');
+        if(state.magnetActive) label('magnet', Math.ceil(state.magnetTimer)+'秒');
+        if (!labels.length) label('all','充能 '+state.chargeCoins+' / '+POWERUP.FULL_COINS);
+    }
     const status = labels.join('');
     if(status!==lastStatus) {
         document.getElementById('hudPowerups').innerHTML = status;

@@ -1,7 +1,7 @@
 import { initValley, addValleySection } from './valley.js';
 import { state, SPEED } from './config.js';
 import { removeCoinsBehind, checkCoinCollection } from './coins.js';
-import { spawnPowerupForPiece, removePowerupsBehind, checkPowerupCollection } from './powerups.js';
+import { chargeFullMode, spawnPowerupForPiece, removePowerupsBehind, checkPowerupCollection } from './powerups.js';
 
 const B = window.BABYLON;
 const length = 24;
@@ -334,13 +334,17 @@ export function updateTrack(dt) {
         append();
     }
     const bounds = {x:state.playerX,y:state.playerY,z:d,radius:.4,height:state.isSliding?.6:1.8};
+    const before = state.coins;
     checkCoinCollection(bounds,state,dt);
+    chargeFullMode(state.coins-before);
     checkPowerupCollection(bounds,state);
+    // Full mode doubles speed but protects against just one mistake.
+    const autoPass = state.boostActive && !state.fullTimer;
     const p = state.trackPieces.find(piece=>piece.kind&&!piece.done);
     let message = d<3 ? '← → 换道　↑ 跳跃　↓ 下滑' : '';
     if(p) {
         const remaining = p._pieceZ+12-d;
-        const seconds = remaining/state.runSpeed;
+        const seconds = remaining/(state.runSpeed*(state.fullTimer ? SPEED.STRONG_MULTIPLIER : 1));
         if (p.ledge && seconds<=1.65) {
             const advice = ledgeHint(p.ledge);
             message = advice;
@@ -349,10 +353,10 @@ export function updateTrack(dt) {
                 message = '';
             } else if (remaining<=0 && !state.isJumping && state.playerX*p.ledge<.5) {
                 // A shield or boost must carry the runner onto solid ground.
-                if (state.boostActive || state.shieldActive || state.invincibleTimer>0) {
+                if (autoPass || state.shieldActive || state.invincibleTimer>0) {
                     state.playerX = state.currentLane = state.targetLane = p.ledge;
                 }
-                if (!state.boostActive && state.invincibleTimer<=0) {
+                if (!autoPass && state.invincibleTimer<=0) {
                     hint.textContent = '';
                     return {type:'ledge',advice,side:p.ledge};
                 }
@@ -365,12 +369,12 @@ export function updateTrack(dt) {
             const passed = p.bend ? !state.pendingTurn : false;
             const now = p.bend || seconds <= (p.kind==='slide' ? SPEED.SLIDE_DURATION*.72 : .54);
             message = passed ? '' : (now?'':'前方  ')+prompts[p.kind];
-            if(remaining<=0 || passed || state.boostActive) {
+            if(remaining<=0 || passed || autoPass) {
                 p.done = true;
                 state.pendingTurn = null;
                 message = '';
                 const safe = p.bend ? passed : p.kind==='slide' ? state.isSliding : state.isJumping;
-                if(!safe&&!state.boostActive) {
+                if(!safe&&!autoPass) {
                     hint.textContent = '';
                     return { type:p.kind, advice:prompts[p.kind] };
                 }
