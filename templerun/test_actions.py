@@ -27,7 +27,7 @@ with sync_playwright() as pw:
         window.player=(await import('./js/character.js')).getPlayerRoot();
     }""")
     page.click('#playButton')
-    assert page.evaluate('roars.length===1 && roars[0]>1.8')
+    assert page.evaluate('roars.length===0')
     for key in ['Space','tap','ArrowUp']:
         if key=='tap':
             page.touchscreen.tap(350,350)
@@ -38,7 +38,12 @@ with sync_playwright() as pw:
         page.wait_for_function('!s.isJumping && player.rotation.x===0')
     page.evaluate('s.gameTime=6; s.chaserDistance=4')
     page.wait_for_function('roars.length===2')
-    page.evaluate('s.soundEnabled=false; s.gameTime=13')
+    page.evaluate('s.gameTime=12; s.chaserDistance=3.6')
+    page.wait_for_function('s.gameTime>12.2')
+    assert page.evaluate('roars.length===2')
+    page.evaluate('s.soundEnabled=false; s.chaserDistance=6')
+    page.wait_for_function('s.gameTime>12.4')
+    page.evaluate('s.chaserDistance=3.7; s.gameTime=13')
     page.wait_for_function('s.gameTime>13.2')
     assert page.evaluate('roars.length===2')
     page.evaluate("""()=>{

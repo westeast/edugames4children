@@ -1,6 +1,6 @@
 // Temple Run - UI Updates & Screen Management
 
-import { state, GAME_PHASE, POWERUP_TYPE, POWERUP } from './config.js';
+import { state, GAME_PHASE, POWER_MODES } from './config.js';
 import { formatNumber } from './utils.js';
 
 // === Screen Elements ===
@@ -55,54 +55,23 @@ export function updateHUD() {
 }
 
 // === Update Power-up Indicators ===
-// FIX(A11): cache DOM elements and only rebuild innerHTML when state changes
-let lastPowerupState = { shield: false, boost: false, magnet: false };
-let powerupContainer = null;
-
+let lastStatus = '';
 function updatePowerupIndicators() {
-    if (!powerupContainer) {
-        powerupContainer = document.getElementById('hudPowerups');
-        if (!powerupContainer) return;
+    const labels = [];
+    function label(type, text) {
+        const mode = POWER_MODES[type];
+        labels.push('<span style="color:'+mode.color+'">'+mode.name+' '+text+'</span>');
     }
-
-    // Only rebuild if state changed
-    const stateChanged =
-        lastPowerupState.shield !== state.shieldActive ||
-        lastPowerupState.boost !== state.boostActive ||
-        lastPowerupState.magnet !== state.magnetActive;
-
-    if (!stateChanged) return;
-
-    lastPowerupState = {
-        shield: state.shieldActive,
-        boost: state.boostActive,
-        magnet: state.magnetActive
-    };
-
-    let html = '';
-
-    if (state.shieldActive) {
-        const pct = (state.shieldTimer / POWERUP.SHIELD_DURATION * 100).toFixed(0);
-        html += `<div class="powerup-indicator" style="border-color:#3399ff;color:#3399ff;">
-            🛡️<div class="powerup-timer" style="transform:scaleX(${pct/100})"></div>
-        </div>`;
+    const next = state.activePowerups.find(p=>p._trackDist>state.distance && p._trackDist-state.distance<14);
+    if(next) label(next._type,['← 左','↑ 中','右 →'][next._lane+1]);
+    if(state.boostActive) label(state.strongBoost?'super':'boost', Math.ceil(state.boostTimer)+'秒');
+    if(state.shieldActive) label('shield', Math.ceil(state.shieldTimer)+'秒');
+    if(state.magnetActive) label('magnet', Math.ceil(state.magnetTimer)+'秒');
+    const status = labels.join('');
+    if(status!==lastStatus) {
+        document.getElementById('hudPowerups').innerHTML = status;
+        lastStatus = status;
     }
-
-    if (state.boostActive) {
-        const pct = (state.boostTimer / POWERUP.BOOST_DURATION * 100).toFixed(0);
-        html += `<div class="powerup-indicator" style="border-color:#ff6600;color:#ff6600;">
-            ⚡<div class="powerup-timer" style="transform:scaleX(${pct/100})"></div>
-        </div>`;
-    }
-
-    if (state.magnetActive) {
-        const pct = (state.magnetTimer / POWERUP.MAGNET_DURATION * 100).toFixed(0);
-        html += `<div class="powerup-indicator" style="border-color:#cc00cc;color:#cc00cc;">
-            🧲<div class="powerup-timer" style="transform:scaleX(${pct/100})"></div>
-        </div>`;
-    }
-
-    powerupContainer.innerHTML = html;
 }
 
 // === Update Menu Stats ===

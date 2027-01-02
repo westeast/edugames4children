@@ -4,13 +4,14 @@ import { state, GAME_PHASE } from './config.js';
 import { initEngine, updateCamera, render } from './engine.js';
 import { setupKeyboardControls, setupTouchControls, setupMobileOrientation, getNextAction, clearActions, setResumeHandler } from './controls.js';
 import { loadCharacter, updateCharacterPosition, playAnimation } from './character.js';
-import { updatePlayer, playerHit, resetPlayer } from './player.js';
+import { updatePlayer, resetPlayer } from './player.js';
 import { initTrack, updateTrack, resetTrack, getWorldPositionAt, getWorldHeadingAt } from './track.js';
 import { initCoins, updateCoins, maybeSpawnCoinRun } from './coins.js';
 import { initPowerups, updatePowerups, loadPowerupModels } from './powerups.js';
-import { loadChaser, updateChaser, chaserCatchUp } from './chaser.js';
+import { loadChaser, updateChaser, beginCatch, updateCatch, resetCatch } from './chaser.js';
 import { initUI, showScreen, showHUD, updateHUD, showGameOver, updateLoadingProgress, updateMenuStats } from './ui.js';
-import { playJump, playSlide, playCoinCollect, playPowerupCollect, playHit, playDeath, playTurn, playChaserGrowl, playShieldBreak, playBoostStart } from './audio.js';
+import { playJump, playSlide, playCoinCollect, prepareSounds, playTurn, playChaserGrowl, playShieldBreak } from './audio.js';
+import { beginFall, updateFall, resetFall } from './fall.js';
 import { initEducation, updateEducation, resetEducation, hideEducationOverlay } from './education.js';
 
 // === Game Initialization ===
@@ -79,7 +80,7 @@ async function init() {
 
 // === Main Game Loop ===
 let lastCoinSoundTime = 0;
-let lastGrowlTime = 0;
+let growlArmed = true;
 
 function flipProgress() {
     const flight = (1-state.playerVelocityY/state.flipSpeed)/2;
@@ -186,22 +187,29 @@ function gameLoop(timestamp) {
                 lastCoinSoundTime = timestamp;
             }
 
-            // Chaser growl (when close)
-            if (state.chaserDistance <= 4.5 && state.soundEnabled && state.gameTime - lastGrowlTime > 5) {
-                playChaserGrowl(true);
-                lastGrowlTime = state.gameTime;
-            }
-
-            // Handle collision
+            // One roar per approach. The chaser must retreat before rearming.
+            if (state.chaserDistance >= 5.8) growlArmed = true;
             if (collision) {
                 handleCollision(collision);
+            } else if (growlArmed && state.chaserDistance <= 4.1 &&
+                       state.gamePhase === GAME_PHASE.PLAYING) {
+                growlArmed = false;
+                if (state.soundEnabled) playChaserGrowl();
             }
         }
-
-    } else if (state.gamePhase === GAME_PHASE.GAMEOVER) {
-        updateChaser(dt);
+    } else if (state.gamePhase === GAME_PHASE.FALLING) {
+        if (updateFall(dt)) endRun();
+    } else if (state.gamePhase === GAME_PHASE.CAUGHT) {
+        if (updateCatch(dt)) endRun();
     }
-    render(state.gamePhase === GAME_PHASE.PAUSED || state.gamePhase === GAME_PHASE.LEARNING);
+    render(state.gamePhase === GAME_PHASE.PAUSED || state.gamePhase === GAME_PHASE.LEARNING ||
+        state.gamePhase === GAME_PHASE.CHOOSING || state.gamePhase === GAME_PHASE.GAMEOVER);
+}
+
+function endRun() {
+    state.isDead = true;
+    state.gamePhase = GAME_PHASE.GAMEOVER;
+    showGameOver();
 }
 
 // Track whether a coin was collected this frame (set by coins.js via state.coinCollectedFlag)
@@ -225,21 +233,16 @@ function handleCollision(collision) {
         return;
     }
 
-    // Player dies
-    const died = playerHit();
-    if (died) {
-        document.getElementById('advice').textContent = '下次记得  ' + collision.advice;
-        state.gamePhase = GAME_PHASE.GAMEOVER;
-        hideEducationOverlay(); // FIX(D-41): education question overlay (z-index:1000) must not cover the game-over screen (z-index:10)
-        if (state.soundEnabled) playDeath();
-
-        // Chaser catches up
-        chaserCatchUp();
-
-        // Show game over screen after brief delay
-        setTimeout(() => {
-            if (state.gamePhase === GAME_PHASE.GAMEOVER) showGameOver();
-        }, 1000);
+    document.getElementById('advice').textContent = '下次记得  ' + collision.advice;
+    clearActions();
+    hideEducationOverlay();
+    showHUD(false);
+    if (['ledge','gap','left','right'].includes(collision.type)) {
+        state.gamePhase = GAME_PHASE.FALLING;
+        beginFall(collision);
+    } else {
+        state.gamePhase = GAME_PHASE.CAUGHT;
+        beginCatch();
     }
 }
 
@@ -256,9 +259,11 @@ function resumeGame() {
 // === Start Game ===
 function startGame() {
     state.gamePhase = GAME_PHASE.PLAYING;
+    resetFall();
+    resetCatch();
     resetPlayer();
-    lastGrowlTime = 0;
-    if (state.soundEnabled) playChaserGrowl();
+    growlArmed = true;
+    if (state.soundEnabled) prepareSounds();
     resetTrack();
     updateCamera(0, 0, 0, 0, 1);
     resetEducation(); // FIX(D-20): reset question cadence on restart
@@ -323,7 +328,7 @@ function setupButtonHandlers() {
 
     // Play again (game over)
     document.getElementById('playAgainButton')?.addEventListener('click', () => {
-        startGame();
+        if (state.gamePhase === GAME_PHASE.GAMEOVER) startGame();
     });
 
     // Menu (game over)

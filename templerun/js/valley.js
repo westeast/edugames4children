@@ -110,15 +110,14 @@ export function initValley(scene) {
         sky.strip(ridge,base);
         sky.strip(base,foot);
     }
-    sky.strip([[-160,-14,-160],[160,-14,-160]],[[-160,-14,160],[160,-14,160]],[.16,.48,.49]);
-    for(let i=0;i<650;i++) {
-        const x = random(-75,75), z = random(-75,75), w = random(.3,2);
-        sky.strip([[x,-13.96,z],[x+w,-13.96,z]],[[x+.4,-13.96,z+.12],[x+w,-13.96,z+.12]],[.37,.67,.65]);
-    }
+    const liquid = createLake(scene);
     const panorama = sky.finish('mountainRanges',distant);
     scene.onBeforeRenderObservable.add(()=>{
         panorama.position.x = scene.activeCamera.position.x;
         panorama.position.z = scene.activeCamera.position.z;
+        liquid.position.x = panorama.position.x;
+        liquid.position.z = panorama.position.z;
+        liquid.material.setFloat('time',performance.now()*.001);
     });
 }
 
@@ -209,4 +208,55 @@ export function addValleySection(root,deck,box) {
         }
         mesh.finish('forestedCliffs',terrain,root);
     }
+}
+
+export const liquidHeight = -11;
+
+// Same basin boundaries as the shader, including when a turn changes the axes.
+export function isLava(x,z) {
+    return Math.sin((Math.abs(x)+z+2*Math.sin(x*.42)+2*Math.sin(z*.53)-96)*Math.PI/24)>0;
+}
+
+function createLake(scene) {
+    const mesh = B.MeshBuilder.CreateGround('valleyLake',{width:300,height:300},scene);
+    mesh.isPickable = false;
+    mesh.position.y = liquidHeight;
+    const material = new B.ShaderMaterial('rapids',scene,{
+        vertexSource:`
+            precision highp float;
+            attribute vec3 position;
+            uniform mat4 worldViewProjection, world;
+            varying vec2 point;
+            void main() {
+                point = (world*vec4(position,1.)).xz;
+                gl_Position = worldViewProjection*vec4(position,1.);
+            }`,
+        fragmentSource:`
+            precision highp float;
+            varying vec2 point;
+            uniform float time;
+            uniform sampler2D grain;
+            void main() {
+                vec2 uv = point*.055;
+                float n = texture2D(grain, uv+time*vec2(.016,.009),1.4).x;
+                float n2 = texture2D(grain, uv*vec2(.76,1.32)-time*vec2(.008,.018),1.4).x;
+                float edge = sin((abs(point.x)+point.y+2.*sin(point.x*.42)+2.*sin(point.y*.53)-96.)*.130899694);
+                vec3 color;
+                if (edge>0.) {
+                    float heat = clamp(1.-9.*abs(n+n2-1.53),0.,1.);
+                    color = mix(vec3(.29,.014,.018),vec3(.94,.075,.01),heat);
+                    color = mix(color,vec3(1.,.64,.035),smoothstep(.84,1.,heat));
+                } else {
+                    float wave = sin(point.y*7.+time*2.+point.x+23.*n+9.*n2);
+                    color = mix(vec3(.01,.22,.32),vec3(.03,.63,.71),smoothstep(.56,.9,n));
+                    color += vec3(.5,.54,.48)*smoothstep(.84,1.,wave)*smoothstep(.7,.8,n2);
+                }
+                float bank = smoothstep(.02,.15,abs(edge)+.20*(n-.75));
+                color = mix(vec3(.16,.15,.15),color,bank);
+                gl_FragColor = vec4(mix(color,vec3(.58,.78,.78),smoothstep(21.,92.,1./gl_FragCoord.w)),1.);
+            }`
+    },{attributes:['position'],uniforms:['worldViewProjection','world','time'],samplers:['grain']});
+    material.setTexture('grain',terrain.diffuseTexture);
+    mesh.material = material;
+    return mesh;
 }

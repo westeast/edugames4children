@@ -33,6 +33,7 @@ export const SPEED = {
     MAX_JUMP_SPEED: 12.0,
     JUMP_INCREASE_RATE: 0.000045,
     GRAVITY: -20.0,                 // Gravity acceleration
+    STRONG_MULTIPLIER: 2,
     BOOST_MULTIPLIER: 1.5,          // Boost powerup speed multiplier
     RESURRECT_SPEED_FACTOR: 0.85,   // Speed after save-me
     SLIDE_DURATION: 0.6,            // Slide duration in seconds
@@ -64,10 +65,8 @@ export const POWERUP = {
     SHIELD_DURATION: 10.0,          // Shield duration in seconds
     BOOST_DURATION: 8.0,            // Boost duration in seconds
     MAGNET_DURATION: 10.0,          // Magnet duration in seconds
-    SPAWN_MIN_DISTANCE: 500,        // Min distance between powerups
-    BOOST_PROBABILITY: 0.4,
-    SHIELD_PROBABILITY: 0.3,
-    MAGNET_PROBABILITY: 0.3,
+    STRONG_DURATION: 10,
+    SPAWN_MIN_DISTANCE: 96,
 };
 
 // === Chaser Constants ===
@@ -105,7 +104,17 @@ export const OBSTACLE_TYPE = {
 export const POWERUP_TYPE = {
     SHIELD: 'shield',
     BOOST: 'boost',
+    SUPER: 'super',
+    ALL: 'all',
     MAGNET: 'magnet',
+};
+
+export const POWER_MODES = {
+    boost: {name:'闪电', color:'#ffae43', effect:'1.5 倍冲刺 · 8 秒'},
+    super: {name:'强闪电', color:'#52baff', effect:'2 倍冲刺 · 10 秒'},
+    shield: {name:'护盾', color:'#65edac', effect:'抵挡一次撞击 · 10 秒'},
+    magnet: {name:'磁铁', color:'#ee96ff', effect:'吸引金币 · 10 秒'},
+    all: {name:'全功能模式', color:'#fff2af'}
 };
 
 // === Game Phases ===
@@ -115,6 +124,9 @@ export const GAME_PHASE = {
     PLAYING: 'playing',
     PAUSED: 'paused',
     LEARNING: 'learning',
+    CHOOSING: 'choosing',
+    FALLING: 'falling',
+    CAUGHT: 'caught',
     GAMEOVER: 'gameover',
 };
 
@@ -168,6 +180,8 @@ export const state = {
     // Power-up state
     shieldActive: false,
     boostActive: false,
+    strongBoost: false,
+    pickupIndex: 0,
     magnetActive: false,
     shieldTimer: 0,
     boostTimer: 0,

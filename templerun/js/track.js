@@ -275,13 +275,15 @@ function append() {
             for(const z of [10.7,13.3]) box(deck,'trim',0,.02,z,4,.04,.2);
         } else buildSpan(deck,index?0:-10,length);
         if(kind==='jump'||kind==='slide') {
+            const barrier = new B.TransformNode('barrier', scene);
+            barrier.parent = deck;
             const y = kind==='jump'?.38:1.93;
             for(const side of [-1,1]) {
-                box(deck,'dark',side*2,1.4,12,.55,2.8,.8);
-                box(deck,'trim',side*2,2.85,12,.68,.18,.95);
+                box(barrier,'dark',side*2,1.4,12,.55,2.8,.8);
+                box(barrier,'trim',side*2,2.85,12,.68,.18,.95);
             }
-            box(deck,'red',0,y,12,4,.72,.48);
-            for(let i=-3;i<=3;i++) box(deck,'trim',i*.53,y,11.74,.23,.72,.05).rotation.z=-.45;
+            box(barrier,'red',0,y,12,4,.72,.48);
+            for(let i=-3;i<=3;i++) box(barrier,'trim',i*.53,y,11.74,.23,.72,.05).rotation.z=-.45;
         }
         addValleySection(root,deck,box);
     }
@@ -345,14 +347,14 @@ export function updateTrack(dt) {
             if (d>=p._pieceZ+ledgeEnd) {
                 p.done = true;
                 message = '';
-            } else if (remaining<=0 && state.playerX*p.ledge<.5) {
+            } else if (remaining<=0 && !state.isJumping && state.playerX*p.ledge<.5) {
                 // A shield or boost must carry the runner onto solid ground.
                 if (state.boostActive || state.shieldActive || state.invincibleTimer>0) {
                     state.playerX = state.currentLane = state.targetLane = p.ledge;
                 }
                 if (!state.boostActive && state.invincibleTimer<=0) {
                     hint.textContent = '';
-                    return {type:'ledge',advice};
+                    return {type:'ledge',advice,side:p.ledge};
                 }
             }
         } else if(seconds<=1.55) {

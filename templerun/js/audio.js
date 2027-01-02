@@ -112,40 +112,55 @@ export function playTurn() {
     playNoise(0.1, 0.03);
 }
 
-// A rough, falling voice with two moving vocal resonances and a breathy tail.
-export function playChaserGrowl(close = false) {
+// Fetch during loading, but only open the audio device on a user gesture.
+const clips = new Map();
+const decoded = new Map();
+for (const name of ['tiger','water','lava','gulp']) {
+    clips.set(name,fetch(new URL('../assets/audio/'+name+'.mp3',import.meta.url))
+        .then(r=>r.ok ? r.arrayBuffer() : null).catch(()=>null));
+}
+
+export function prepareSounds() {
     const ctx = ensureAudio();
-    const duration = close ? 1.35 : 1.85;
-    const buffer = ctx.createBuffer(1,Math.ceil(ctx.sampleRate*duration),ctx.sampleRate);
-    const samples = buffer.getChannelData(0);
-    let phase = 0, breath = 0;
-    for (let i=0;i<samples.length;i++) {
-        const t = i/ctx.sampleRate;
-        const u = t/duration;
-        const noise = Math.random()*2-1;
-        breath = .91*breath+.09*noise;
-        const pitch = 54+51*Math.exp(-((u-.19)**2)/.035)+7*Math.sin(32*t)+18*breath;
-        phase += 2*Math.PI*pitch/ctx.sampleRate;
-        const voice = Math.tanh(3*Math.sin(phase)+.85*Math.sin(phase*.51));
-        const rasp = .65+.21*Math.sin(119*t)+.13*Math.sin(83*t);
-        const envelope = Math.min(1,t/.07)*(1-u*u)**2;
-        samples[i] = envelope*(voice*rasp+1.7*breath+.13*noise);
+    for (const [name,bytes] of clips) {
+        if (decoded.has(name)) continue;
+        decoded.set(name,bytes.then(data=>data && ctx.decodeAudioData(data)).catch(()=>null));
     }
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    const volume = ctx.createGain();
-    volume.gain.value = close ? .32 : .28;
-    volume.connect(ctx.destination);
-    for (const [type,hz,end,q] of [['lowpass',250,125,.6],['bandpass',610,290,2],['bandpass',1450,720,3]]) {
-        const filter = ctx.createBiquadFilter();
-        filter.type = type;
-        filter.Q.value = q;
-        filter.frequency.setValueAtTime(hz,ctx.currentTime);
-        filter.frequency.exponentialRampToValueAtTime(end,ctx.currentTime+duration);
-        source.connect(filter);
-        filter.connect(volume);
+}
+
+function sample(name,volume,rate=1,delay=0) {
+    prepareSounds();
+    const ctx = audioCtx;
+    const start = ctx.currentTime;
+    decoded.get(name).then(buffer=>{
+        if (!buffer || ctx.currentTime-start>.45) return;
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.playbackRate.value = rate;
+        const gain = ctx.createGain();
+        gain.gain.value = volume;
+        source.connect(gain);
+        gain.connect(ctx.destination);
+        source.start(ctx.currentTime+delay);
+    });
+}
+
+export function playChaserGrowl() {
+    sample('tiger',.82,.97+Math.random()*.06);
+    sample('tiger',.31,.68,.085);
+}
+
+export function playImpact(lava) {
+    if (lava) {
+        sample('lava',.84);
+        sample('water',.33,.62);
+    } else {
+        sample('water',.93);
     }
-    source.start();
+}
+
+export function playChomp() {
+    sample('gulp',.82,.98+Math.random()*.27);
 }
 
 export function playShieldBreak() {

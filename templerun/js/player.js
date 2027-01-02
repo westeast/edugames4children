@@ -104,7 +104,8 @@ export function updatePlayer(dt, action) {
     }
 
     // === Forward movement ===
-    const speedMultiplier = state.boostActive ? SPEED.BOOST_MULTIPLIER : 1.0;
+    const boost = state.strongBoost ? SPEED.STRONG_MULTIPLIER : SPEED.BOOST_MULTIPLIER;
+    const speedMultiplier = state.boostActive && state.treasurePace === 1 ? boost : 1;
     const currentSpeed = state.runSpeed * speedMultiplier * (state.treasurePace || 1);
     // FIX(D-28): removed redundant `state.playerZ += currentSpeed * dt` —
     // state.distance (below) is the single source of truth for along-track progress.
@@ -194,6 +195,8 @@ export function resetPlayer() {
     state.percentageOfMaxSpeed = 0;
     state.shieldActive = false;
     state.boostActive = false;
+    state.strongBoost = false;
+    state.pickupIndex = 0;
     state.magnetActive = false;
     state.shieldTimer = 0;
     state.boostTimer = 0;
