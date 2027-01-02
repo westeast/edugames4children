@@ -156,6 +156,41 @@ function buildSpan(root, start, end, openStart, openEnd) {
     }
 }
 
+const ledgeStart = 12, ledgeEnd = 20;
+const ledgeHint = side => side<0 ? '← 靠左跑' : '靠右跑 →';
+
+export function ledgeLane(dist) {
+    const piece = locate(dist);
+    const local = dist-piece._pieceZ;
+    return local>=ledgeStart-6 && local<ledgeEnd ? piece.ledge : 0;
+}
+
+export function chaserOffset(dist) {
+    const piece = locate(dist);
+    const local = dist-piece._pieceZ;
+    if (!piece.ledge) return -.92;
+    const t = Math.max(0, Math.min(1, (local-ledgeStart+5)/5, (length-local)/(length-ledgeEnd)));
+    return -.92 + (piece.ledge+.92)*t*t*(3-2*t);
+}
+
+function buildLedge(deck,side) {
+    buildSpan(deck,0,ledgeStart);
+    buildSpan(deck,ledgeEnd,length);
+    const mid = (ledgeStart+ledgeEnd)/2;
+    box(deck,'dark',side,-.56,mid,2,.96,ledgeEnd-ledgeStart);
+    for(let z=ledgeStart;z<ledgeEnd;z+=2) {
+        box(deck,'slate',side,-.06,z+1,2,.12,1.98);
+        box(deck,'curb',side*2,.08,z+1,.32,.32,1.98);
+        box(deck,'trim',side*.08,.015,z+1,.12,.03,1.8);
+    }
+    for(const z of [6,9]) {
+        for(const sign of [-1,1]) {
+            box(deck,'trim',0,.04,z+sign*.32,1.1,.06,.18).rotation.y=side*sign*.72;
+        }
+    }
+    box(deck,'red',-side,.02,ledgeStart-.14,2,.04,.28);
+}
+
 function choose(index, heading, turn) {
     if (!index) return '';
     if (turn) {
@@ -185,7 +220,13 @@ function append() {
         root.nextTurn += 3+Math.floor(Math.random()*3);
         if (root.nextTurn%4===2) root.nextTurn++;
     }
-    const kind = root.kind = root.treasure ? '' : choose(index,angle,turn);
+    root.nextLedge = prev?.nextLedge ?? 5;
+    root.ledge = 0;
+    if(index>=root.nextLedge && !turn && !root.treasure) {
+        root.ledge = Math.random()<.5 ? -1 : 1;
+        root.nextLedge = index+4+Math.floor(Math.random()*3);
+    }
+    const kind = root.kind = root.ledge ? 'ledge' : root.treasure ? '' : choose(index,angle,turn);
     root.bend = kind==='left' ? -Math.PI/2 : kind==='right' ? Math.PI/2 : 0;
     root.slope = 0;
     root.style = 'stone';
@@ -197,7 +238,8 @@ function append() {
         }
     }
     root.nextCave = prev?.nextCave ?? 1;
-    root.cave = index>=root.nextCave && !root.bend && !root.treasure && kind!=='gap';
+    if (root.ledge) root.style = 'stone';
+    root.cave = !root.ledge && index>=root.nextCave && !root.bend && !root.treasure && kind!=='gap';
     if (root.cave) {
         root.nextCave = index+5+Math.floor(Math.random()*3);
         root.style = 'stone';
@@ -226,7 +268,8 @@ function append() {
         deck.style = root.style;
         deck.rotation.x = -Math.atan(root.slope);
         deck.scaling.z = Math.hypot(1,root.slope);
-        if(kind==='gap') {
+        if(root.ledge) buildLedge(deck,root.ledge);
+        else if(kind==='gap') {
             buildSpan(deck,0,10.8);
             buildSpan(deck,13.2,length);
             for(const z of [10.7,13.3]) box(deck,'trim',0,.02,z,4,.04,.2);
@@ -243,7 +286,7 @@ function append() {
         addValleySection(root,deck,box);
     }
     state.distanceSinceLastPowerup += length;
-    if(index && !root.bend && state.gamePhase === "playing") spawnPowerupForPiece(root,scene);
+    if(index && !root.bend && !root.ledge && state.gamePhase === "playing") spawnPowerupForPiece(root,scene);
 }
 
 function point(piece,local) {
@@ -296,7 +339,23 @@ export function updateTrack(dt) {
     if(p) {
         const remaining = p._pieceZ+12-d;
         const seconds = remaining/state.runSpeed;
-        if(seconds<=1.55) {
+        if (p.ledge && seconds<=1.65) {
+            const advice = ledgeHint(p.ledge);
+            message = advice;
+            if (d>=p._pieceZ+ledgeEnd) {
+                p.done = true;
+                message = '';
+            } else if (remaining<=0 && state.playerX*p.ledge<.5) {
+                // A shield or boost must carry the runner onto solid ground.
+                if (state.boostActive || state.shieldActive || state.invincibleTimer>0) {
+                    state.playerX = state.currentLane = state.targetLane = p.ledge;
+                }
+                if (!state.boostActive && state.invincibleTimer<=0) {
+                    hint.textContent = '';
+                    return {type:'ledge',advice};
+                }
+            }
+        } else if(seconds<=1.55) {
             if(p.bend && !p.armed) {
                 p.armed = true;
                 state.pendingTurn = {dir:Math.sign(p.bend)};

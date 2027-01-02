@@ -30,8 +30,10 @@ export function updatePlayer(dt, action) {
             }
             break;
 
+        case 'flip':
         case 'jump':
             if (!state.isJumping && !state.isSliding) {
+                state.flipSpeed = action==='flip' ? state.jumpSpeed : 0;
                 state.isJumping = true;
                 state.playerVelocityY = state.jumpSpeed;
                 state.movementState = 'jumping';
@@ -83,6 +85,7 @@ export function updatePlayer(dt, action) {
         if (state.playerY <= TRACK.GROUND_Y) {
             state.playerY = TRACK.GROUND_Y;
             state.playerVelocityY = 0;
+            state.flipSpeed = 0;
             state.isJumping = false;
             state.movementState = 'running';
             playAnimation('run', true);
@@ -171,6 +174,7 @@ export function resetPlayer() {
     state.playerY = TRACK.GROUND_Y;
     // FIX(D-28): removed `state.playerZ = 0` — state.distance is the single source of truth
     state.playerVelocityY = 0;
+    state.flipSpeed = 0;
     state.isJumping = false;
     state.isSliding = false;
     state.isTurning = false;

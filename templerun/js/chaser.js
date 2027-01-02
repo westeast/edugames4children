@@ -3,7 +3,7 @@
 const B = window.BABYLON;
 
 import { state, CHASER } from './config.js';
-import { getWorldPositionAt, getWorldHeadingAt } from './track.js';
+import { chaserOffset, getWorldPositionAt, getWorldHeadingAt } from './track.js';
 import { playAnimation } from './character.js';
 
 let scene = null;
@@ -160,7 +160,7 @@ function updateChaserPosition() {
     const distance = state.distance - state.chaserDistance;
     const pos = getWorldPositionAt(distance);
     const heading = getWorldHeadingAt(distance);
-    const offset = -.92;
+    const offset = chaserOffset(distance);
     chaserRoot.position.set(pos.x + Math.cos(heading)*offset, pos.y,
                             pos.z - Math.sin(heading)*offset);
     chaserRoot.rotation.y = heading;

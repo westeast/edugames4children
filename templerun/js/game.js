@@ -81,6 +81,12 @@ async function init() {
 let lastCoinSoundTime = 0;
 let lastGrowlTime = 0;
 
+function flipProgress() {
+    const flight = (1-state.playerVelocityY/state.flipSpeed)/2;
+    const t = Math.min(1,Math.max(0,(flight-.05)/.84));
+    return t*t*(3-2*t);
+}
+
 function gameLoop(timestamp) {
     requestAnimationFrame(gameLoop);
 
@@ -124,6 +130,7 @@ function gameLoop(timestamp) {
             // Play sound effects based on action
             if (state.soundEnabled) {
                 switch (action) {
+                    case 'flip':
                     case 'jump': playJump(); break;
                     case 'slide': playSlide(); break;
                     case 'moveLeft':
@@ -160,7 +167,8 @@ function gameLoop(timestamp) {
                 worldPos.y + state.playerY,
                 worldPos.z - Math.sin(trackHeading) * state.playerX,
                 trackHeading,
-                state.isSliding
+                state.isSliding,
+                state.flipSpeed ? flipProgress() : 0
             );
 
             // Update camera using path-aware coordinates
@@ -179,9 +187,9 @@ function gameLoop(timestamp) {
             }
 
             // Chaser growl (when close)
-            if (state.chaserDistance < 10 && state.soundEnabled && timestamp - lastGrowlTime > 3000) {
-                playChaserGrowl();
-                lastGrowlTime = timestamp;
+            if (state.chaserDistance <= 4.5 && state.soundEnabled && state.gameTime - lastGrowlTime > 5) {
+                playChaserGrowl(true);
+                lastGrowlTime = state.gameTime;
             }
 
             // Handle collision
@@ -249,6 +257,8 @@ function resumeGame() {
 function startGame() {
     state.gamePhase = GAME_PHASE.PLAYING;
     resetPlayer();
+    lastGrowlTime = 0;
+    if (state.soundEnabled) playChaserGrowl();
     resetTrack();
     updateCamera(0, 0, 0, 0, 1);
     resetEducation(); // FIX(D-20): reset question cadence on restart

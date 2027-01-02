@@ -136,11 +136,16 @@ export function playAnimation(name, loop = false) {
 }
 
 // === Update Character Position ===
-export function updateCharacterPosition(worldX, y, worldZ, rotation, isSliding) {
+export function updateCharacterPosition(worldX, y, worldZ, rotation, isSliding, flip = 0) {
     if (!playerRoot) return;
 
     // Set world position directly (game.js passes path-aware coordinates via getWorldPositionAt)
-    playerRoot.position.set(worldX, y, worldZ);
+    // Rotate around the hips, compensating for the model's foot origin.
+    const pitch = flip*2*Math.PI;
+    const offset = .95*Math.sin(pitch);
+    playerRoot.position.set(worldX-offset*Math.sin(rotation),
+        y+.95*(1-Math.cos(pitch)), worldZ-offset*Math.cos(rotation));
+    playerRoot.rotation.x = pitch;
     playerRoot.rotation.y = rotation;
 
     // Scale for slide (squash character)

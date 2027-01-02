@@ -9,7 +9,7 @@ const actions = [];
 const bindings = {
     ArrowLeft: 'moveLeft', KeyA: 'moveLeft',
     ArrowRight: 'moveRight', KeyD: 'moveRight',
-    ArrowUp: 'jump', KeyW: 'jump', Space: 'jump',
+    ArrowUp: 'jump', KeyW: 'jump', Space: 'flip',
     ArrowDown: 'slide', KeyS: 'slide',
     Escape: 'pause', KeyP: 'pause'
 };
@@ -97,7 +97,7 @@ function readGesture(e) {
         else queueAction(dy < 0 ? 'jump' : 'slide');
     } else if (e.type === 'pointerup') {
         state.swipeStart = null;
-        if (elapsed <= 250 && major <= 10 && !start.moved) queueAction('jump');
+        if (elapsed <= 250 && major <= 10 && !start.moved) queueAction('flip');
     } else if (major > 10) {
         start.moved = true;
     }

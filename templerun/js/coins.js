@@ -4,7 +4,7 @@ const B = window.BABYLON;
 
 import { TRACK, COLLISION, state } from './config.js';
 import { ObjectPool, randomInt } from './utils.js';
-import { getWorldPositionAt, getWorldHeadingAt } from './track.js';
+import { ledgeLane, getWorldPositionAt, getWorldHeadingAt } from './track.js';
 
 let scene = null;
 let coinPool = null;
@@ -99,10 +99,11 @@ export function spawnCoinRunAhead() {
         const offsetZ = i * 1.2; // Spacing between coins along the track
 
         const coinY = .9;
-        const coinLane = lastLane;
+
 
         // Store track-relative coordinates (FIX A7)
         const trackDist = startDist + offsetZ;
+        const coinLane = ledgeLane(trackDist) || lastLane;
         coin._trackDist = trackDist;
         coin._lane = coinLane;
         coin._trackY = coinY;
