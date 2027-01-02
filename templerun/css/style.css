@@ -523,7 +523,9 @@ canvas {
     #treasure small {font-size:14px}
 }
 #learningMode {font:600 15px "Microsoft YaHei",sans-serif;background:#124541;color:#fff4cd;border:1px solid #73a59a;border-radius:8px;padding:6px}
-#subject:disabled {opacity:.45}
+#answerFeedback {margin:0;color:#ffdf95;font-size:15px}
+#answerFeedback:empty {display:none}
+#treasure.study .incorrect {border-color:#ff9880;background:#71372f}
 #treasure.study {
     pointer-events:auto;top:50%;transform:translate(-50%,-50%);
     padding:20px 12px;background:#082f31fa;border:1px solid #edc978;

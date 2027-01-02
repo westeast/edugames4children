@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, shrink-to-fit=no">
     <title>神庙逃亡 - Temple Run</title>
     <link rel="icon" type="image/ico" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏛️</text></svg>">
-    <link rel="stylesheet" type="text/css" href="css/style.css?v=20270101a">
+    <link rel="stylesheet" type="text/css" href="css/style.css?v=20270101b">
 
     <!-- Babylon.js local (UMD) -->
     <script src="probe-cache/babylon.js"></script>
@@ -77,7 +77,6 @@
                 <div class="setting-row">
                     <label class="subheader" for="learningMode">学习模式</label>
                     <select id="learningMode">
-                        <option value="off">关闭学习</option>
                         <option value="run">边跑边学</option>
                         <option value="pause">暂停答题</option>
                     </select>
@@ -115,6 +114,7 @@
             <strong></strong>
             <div><span></span><span></span><span></span></div>
             <i></i>
+            <p id="answerFeedback" role="status"></p>
             <button id="continueRun" hidden>继续跑</button>
         </div>
         <div class="hud-top">
@@ -198,27 +198,27 @@
     <script type="importmap">
 {
     "imports": {
-        "./js/audio.js": "./js/audio.js?v=20270101a",
-        "./js/config.js": "./js/config.js?v=20270101a",
-        "./js/engine.js": "./js/engine.js?v=20270101a",
-        "./js/controls.js": "./js/controls.js?v=20270101a",
-        "./js/character.js": "./js/character.js?v=20270101a",
-        "./js/player.js": "./js/player.js?v=20270101a",
-        "./js/valley.js": "./js/valley.js?v=20270101a",
-        "./js/track.js": "./js/track.js?v=20270101a",
-        "./js/coins.js": "./js/coins.js?v=20270101a",
-        "./js/powerups.js": "./js/powerups.js?v=20270101a",
-        "./js/chaser.js": "./js/chaser.js?v=20270101a",
-        "./js/ui.js": "./js/ui.js?v=20270101a",
-        "./js/education.js": "./js/education.js?v=20270101a",
-        "./js/challenges.js": "./js/challenges.js?v=20270101a",
-        "./js/library.js": "./js/library.js?v=20270101a",
-        "./js/words.js": "./js/words.js?v=20270101a",
-        "./js/han-data.js": "./js/han-data.js?v=20270101a",
-        "./js/en-data.js": "./js/en-data.js?v=20270101a"
+        "./js/audio.js": "./js/audio.js?v=20270101b",
+        "./js/config.js": "./js/config.js?v=20270101b",
+        "./js/engine.js": "./js/engine.js?v=20270101b",
+        "./js/controls.js": "./js/controls.js?v=20270101b",
+        "./js/character.js": "./js/character.js?v=20270101b",
+        "./js/player.js": "./js/player.js?v=20270101b",
+        "./js/valley.js": "./js/valley.js?v=20270101b",
+        "./js/track.js": "./js/track.js?v=20270101b",
+        "./js/coins.js": "./js/coins.js?v=20270101b",
+        "./js/powerups.js": "./js/powerups.js?v=20270101b",
+        "./js/chaser.js": "./js/chaser.js?v=20270101b",
+        "./js/ui.js": "./js/ui.js?v=20270101b",
+        "./js/education.js": "./js/education.js?v=20270101b",
+        "./js/challenges.js": "./js/challenges.js?v=20270101b",
+        "./js/library.js": "./js/library.js?v=20270101b",
+        "./js/words.js": "./js/words.js?v=20270101b",
+        "./js/han-data.js": "./js/han-data.js?v=20270101b",
+        "./js/en-data.js": "./js/en-data.js?v=20270101b"
     }
 }
     </script>
-    <script type="module" src="js/game.js?v=20270101a"></script>
+    <script type="module" src="js/game.js?v=20270101b"></script>
 </body>
 </html>

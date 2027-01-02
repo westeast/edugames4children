@@ -29,7 +29,10 @@ with sync_playwright() as pw:
  assert treasure.locator('small').count()==0
  choices=treasure.locator('span').all_text_contents()
  assert len(choices)==3 and len({choice.strip() for choice in choices if choice.strip()})==3
- treasure.locator('span.winner').wait_for(state='visible')
+ p.wait_for_function("s.gamePhase==='learning' || document.querySelector('#treasure .winner')")
+ if p.evaluate("s.gamePhase==='learning'"):
+  treasure.locator('span').filter(has_text='马').click()
+  p.locator('#continueRun').click()
  assert 18 <= p.evaluate('s.distance') < 23.5
  assert p.locator('#treasureResult').text_content().strip()
 

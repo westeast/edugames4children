@@ -25,7 +25,6 @@ with sync_playwright() as pw:
         window.s=(await import('./js/config.js')).state;
         window.track=await import('./js/track.js');
         window.player=(await import('./js/character.js')).getPlayerRoot();
-        document.querySelector('#learningMode').value='off';
     }""")
     page.click('#playButton')
     assert page.evaluate('roars.length===1 && roars[0]>1.8')

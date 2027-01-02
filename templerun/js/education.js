@@ -4,7 +4,7 @@ import { challenge } from './challenges.js';
 import { initLibrary } from './library.js';
 
 let subject, progress;
-let mode, panel, clue, lanes, meter, result, resume;
+let mode, panel, clue, lanes, meter, result, resume, feedback;
 let round, answered, correct, streak, best;
 
 export function initEducation() {
@@ -22,20 +22,15 @@ export function initEducation() {
     meter = panel.querySelector('i');
     result = document.getElementById('treasureResult');
     mode = document.getElementById('learningMode');
-    mode.value = localStorage.getItem('runnerLearningMode') ||
-        (localStorage.getItem('runnerTreasure') === 'off' ? 'off' : 'run');
-    subject.disabled = mode.value === 'off';
-    mode.onchange = () => {
-        subject.disabled = mode.value === 'off';
-        localStorage.setItem('runnerLearningMode',mode.value);
-    };
+    mode.value = localStorage.getItem('runnerLearningMode') === 'pause' ? 'pause' : 'run';
+    mode.onchange = () => localStorage.setItem('runnerLearningMode',mode.value);
+    feedback = document.getElementById('answerFeedback');
     resume = document.getElementById('continueRun');
     resume.onclick = continueRun;
     lanes.forEach((lane,i)=>lane.onclick=()=>choose(i));
     window.addEventListener('keydown', e=>{
         if (state.gamePhase !== GAME_PHASE.LEARNING || e.repeat) return;
         if (['1','2','3'].includes(e.key)) choose(Number(e.key)-1);
-        else if (e.key==='Escape') continueRun();
         else return;
         e.preventDefault();
     });
@@ -56,18 +51,29 @@ export function hideEducationOverlay() {
 }
 
 function choose(index) {
-    if (state.gamePhase !== GAME_PHASE.LEARNING || round.done) return;
-    finish(index);
-    resume.textContent = '继续跑';
-    resume.focus();
+    if (state.gamePhase !== GAME_PHASE.LEARNING || !round || round.done) return;
+    submit(index);
 }
 
 function continueRun() {
-    if (state.gamePhase !== GAME_PHASE.LEARNING) return;
+    if (state.gamePhase !== GAME_PHASE.LEARNING || !round?.done) return;
     hideEducationOverlay();
     clearActions();
     state.lastTime = performance.now();
     state.gamePhase = GAME_PHASE.PLAYING;
+}
+
+function requireAnswer() {
+    state.gamePhase = GAME_PHASE.LEARNING;
+    clearActions();
+    panel.classList.add('study');
+    clue.textContent = round.prompt.replace('左右换道','点选答案');
+    feedback.textContent = '请选择答案，答对后继续';
+    lanes.forEach(lane=>{
+        lane.className = '';
+        lane.tabIndex = 0;
+        lane.setAttribute('role','button');
+    });
 }
 
 function begin(piece) {
@@ -76,22 +82,17 @@ function begin(piece) {
     const key = subject.value === 'mix' ? next : subject.value;
     const task = challenge(key,progress[key]);
     round = {piece, ...task, selected:-1, done:false};
-    const paused = mode.value === 'pause';
-    panel.classList.toggle('study',paused);
-    resume.hidden = !paused;
-    if (paused) {
-        state.gamePhase = GAME_PHASE.LEARNING;
-        clearActions();
-        resume.textContent = '跳过这题';
-    }
-    clue.textContent = paused ? task.prompt.replace('左右换道','点选答案') : task.prompt;
+    panel.classList.remove('study','solved');
+    resume.hidden = true;
+    feedback.textContent = '';
+    clue.textContent = task.prompt;
     lanes.forEach((lane,i)=>{
         const [text,py] = task.choices[i];
         lane.className = '';
-        lane.tabIndex = paused ? 0 : -1;
-        lane.setAttribute('role',paused ? 'button' : 'presentation');
+        lane.tabIndex = -1;
+        lane.setAttribute('role','presentation');
         lane.onkeydown = e=>{
-            if (paused && (e.key==='Enter' || e.key===' ')) {
+            if (e.key==='Enter' || e.key===' ') {
                 e.preventDefault();
                 choose(i);
             }
@@ -104,36 +105,45 @@ function begin(piece) {
         }
     });
     panel.hidden = false;
-    panel.classList.remove('solved');
+    if (mode.value==='pause') requireAnswer();
 }
 
-function finish(selected) {
+function submit(selected) {
     const {subject:key,answer} = round;
+    answered++;
+    if (selected!==answer) {
+        streak = 0;
+        requireAnswer();
+        lanes[selected].classList.add('incorrect');
+        feedback.textContent = '答错了，再试一次';
+        return;
+    }
+    round.done = true;
     localStorage.setItem('runnerProgress:'+key, String(++progress[key]));
     localStorage.setItem('runnerLastSubject',key);
-    round.done = true;
-    answered++;
-    const match = selected===answer;
-    streak = match ? streak+1 : 0;
+    correct++;
+    streak++;
     best = Math.max(best,streak);
     const bonus = 100 + Math.min(streak-1,4)*25;
-    if (match) {
-        correct++;
-        state.scoreBonus += bonus;
-        state.coinCollectedFlag = true;
-    }
+    state.scoreBonus += bonus;
+    state.coinCollectedFlag = true;
+    lanes.forEach(lane=>lane.className='');
     lanes[answer].className = 'winner';
     panel.classList.add('solved');
-    clue.textContent = [round.reveal,
-        match ? '★ +'+bonus : '下次再试'].join('  ');
+    clue.textContent = round.reveal+'  ★ +'+bonus;
+    feedback.textContent = '';
+    if (state.gamePhase===GAME_PHASE.LEARNING) {
+        resume.hidden = false;
+        resume.focus();
+    }
     result.textContent = '寻宝成功 '+correct+' / '+answered+'　最高连中 '+best;
 }
 
-export function updateEducation() {
-    if (mode.value === 'off') return;
+export function updateEducation(action) {
+    if (state.gamePhase !== GAME_PHASE.PLAYING) return;
     const piece = state.trackPieces.find(p=>p._pieceZ<=state.distance &&
         state.distance<p._pieceZ+p._pieceLength);
-    if (!piece?.treasure || state.boostActive) {
+    if (!piece?.treasure) {
         if (!panel.hidden) hideEducationOverlay();
         return;
     }
@@ -143,7 +153,6 @@ export function updateEducation() {
         return;
     }
     if (round?.piece !== piece) {
-        if (d>6) return;
         begin(piece);
     }
     if (panel.hidden || state.gamePhase === GAME_PHASE.LEARNING) return;
@@ -156,7 +165,11 @@ export function updateEducation() {
         round.selected = selected;
     }
     meter.style.transform = 'scaleX('+Math.max(0,(18-d)/15)+')';
-    if (d>=18) finish(selected);
+    if (action==='moveLeft' || action==='moveRight') round.steered = true;
+    if (d>=18) {
+        if (round.steered) submit(selected);
+        else requireAnswer();
+    }
 }
 
 export function getEducationStats() {

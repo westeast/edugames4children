@@ -154,7 +154,7 @@ function gameLoop(timestamp) {
             updateChaser(dt);
 
             // Update educational content (FIX A19)
-            updateEducation(dt);
+            updateEducation(action);
 
             // Get path-aware world position and heading at player's along-track distance
             // FIX(D-28): use state.distance (canonical) instead of removed state.playerZ
